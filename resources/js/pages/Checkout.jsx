@@ -7,17 +7,75 @@ import ConfirmModal from "../components/ConfirmModal";
 import ProductService from "../services/ProductService";
 import { formatVietnamAddress } from "../components/VietnamAddressSelector";
 
+// ============================================================================
+// CẤU HÌNH TRANG THANH TOÁN (CHECKOUT CONFIG)
+// ============================================================================
+const CHECKOUT_API_ENDPOINTS = {
+  profile: "/api/profile",
+  availableVouchers: "/api/vouchers/available",
+  orders: "/api/orders",
+};
+
+const CHECKOUT_DEFAULTS = {
+  provinceCode: "79", // Mặc định TP. Hồ Chí Minh
+  addressMode: "saved",
+  shippingMethod: "standard",
+  paymentMethod: "cod",
+  placeholderImage: "https://via.placeholder.com/120x160?text=Book",
+  bodyMobileBarClass: "bh-checkout-mobile-bar",
+};
+
+const SHIPPING_FEES = {
+  standard: 0,
+  express: 35000,
+};
+
+const ORDER_CODE_CONFIG = {
+  prefix: "MS",
+  padLength: 4,
+  fallback: "#MS0001",
+};
+
+const CHECKOUT_CONFIRM_MODAL_CONFIG = {
+  variant: "primary",
+  title: "Xác nhận đặt đơn hàng",
+  message:
+    "Bạn có chắc chắn muốn đặt đơn hàng này không? Sau khi nhấn xác nhận, đơn hàng sẽ được tạo và chuyển sang trạng thái chờ xử lý.",
+  confirmText: "Xác nhận đặt hàng",
+  cancelText: "Hủy bỏ",
+};
+
+const CHECKOUT_MESSAGES = {
+  defaultVoucherTitle: "Ưu đãi độc giả BookHouse",
+  loadCartError: "Không thể tải thông tin giỏ hàng.",
+  emptyCartError: "Giỏ hàng đang trống, vui lòng chọn sách trước khi đặt hàng.",
+  missingReceiverError:
+    "Vui lòng điền đầy đủ Họ tên và Số điện thoại người nhận.",
+  missingSavedAddressError:
+    "Tài khoản chưa có địa chỉ lưu sẵn trên hệ thống. Vui lòng chọn 'Giao tới địa chỉ mới'.",
+  missingNewAddressError:
+    "Vui lòng chọn Tỉnh/Thành phố và nhập Địa chỉ cụ thể (số nhà, tên đường).",
+  placeOrderError:
+    "Đặt hàng không thành công. Vui lòng kiểm tra lại thông tin.",
+};
+// ============================================================================
+
 function formatOrderCode(order) {
-  if (!order) return "#MS0001";
+  if (!order) return ORDER_CODE_CONFIG.fallback;
   const rawCode = order.order_code || order.code;
   if (rawCode) {
-    const normalized = String(rawCode).trim().replace(/^#?DH/i, "MS");
+    const normalized = String(rawCode)
+      .trim()
+      .replace(/^#?DH/i, ORDER_CODE_CONFIG.prefix);
     return normalized.startsWith("#") ? normalized : `#${normalized}`;
   }
   if (order.id) {
-    return `#MS${String(order.id).padStart(4, "0")}`;
+    return `#${ORDER_CODE_CONFIG.prefix}${String(order.id).padStart(
+      ORDER_CODE_CONFIG.padLength,
+      "0"
+    )}`;
   }
-  return "#MS0001";
+  return ORDER_CODE_CONFIG.fallback;
 }
 
 function getStoredUser() {
@@ -37,7 +95,7 @@ function resolveProductImage(item) {
     item?.product?.image ||
     "";
   const trimmed = String(raw).trim();
-  if (!trimmed) return "https://via.placeholder.com/120x160?text=Book";
+  if (!trimmed) return CHECKOUT_DEFAULTS.placeholderImage;
   if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("data:")) {
     return trimmed;
   }
@@ -97,7 +155,11 @@ function normalizeUserVoucher(raw) {
   return {
     id: v.id || raw?.id || v.code,
     code: String(v.code || "VOUCHER").toUpperCase(),
-    title: v.name || v.title || v.description || "Ưu đãi độc giả BookHouse",
+    title:
+      v.name ||
+      v.title ||
+      v.description ||
+      CHECKOUT_MESSAGES.defaultVoucherTitle,
     tierName: v.tier_name || "",
     isPercent,
     discountValue,
@@ -133,7 +195,7 @@ export default function Checkout() {
   });
 
   // Địa chỉ
-  const [addressMode, setAddressMode] = useState("saved");
+  const [addressMode, setAddressMode] = useState(CHECKOUT_DEFAULTS.addressMode);
   const [savedProfile, setSavedProfile] = useState({
     name: initialName,
     phone: storedUser?.phone || "",
@@ -143,7 +205,9 @@ export default function Checkout() {
   const [fullName, setFullName] = useState(initialName);
   const [phone, setPhone] = useState(storedUser?.phone || "");
   const [email, setEmail] = useState(storedUser?.email || "");
-  const [provinceCode, setProvinceCode] = useState("79");
+  const [provinceCode, setProvinceCode] = useState(
+    CHECKOUT_DEFAULTS.provinceCode
+  );
   const [districtCode, setDistrictCode] = useState("");
   const [wardName, setWardName] = useState("");
   const [streetAddress, setStreetAddress] = useState("");
@@ -151,8 +215,12 @@ export default function Checkout() {
   const [note, setNote] = useState("");
 
   // Vận chuyển & Thanh toán
-  const [shippingMethod, setShippingMethod] = useState("standard");
-  const [paymentMethod, setPaymentMethod] = useState("cod");
+  const [shippingMethod, setShippingMethod] = useState(
+    CHECKOUT_DEFAULTS.shippingMethod
+  );
+  const [paymentMethod, setPaymentMethod] = useState(
+    CHECKOUT_DEFAULTS.paymentMethod
+  );
 
   // Voucher của User được Admin cấp
   const [rawVouchers, setRawVouchers] = useState([]);
@@ -162,9 +230,9 @@ export default function Checkout() {
 
   // Gắn class lên body để đẩy bong bóng liên hệ lên trên thanh đặt hàng đáy Mobile
   useEffect(() => {
-    document.body.classList.add("bh-checkout-mobile-bar");
+    document.body.classList.add(CHECKOUT_DEFAULTS.bodyMobileBarClass);
     return () => {
-      document.body.classList.remove("bh-checkout-mobile-bar");
+      document.body.classList.remove(CHECKOUT_DEFAULTS.bodyMobileBarClass);
     };
   }, []);
 
@@ -187,8 +255,12 @@ export default function Checkout() {
       try {
         const [cartItems, profileRes, voucherRes] = await Promise.all([
           ProductService.getCart(),
-          axios.get("/api/profile", { headers }).catch(() => null),
-          axios.get("/api/vouchers/available", { headers }).catch(() => null),
+          axios
+            .get(CHECKOUT_API_ENDPOINTS.profile, { headers })
+            .catch(() => null),
+          axios
+            .get(CHECKOUT_API_ENDPOINTS.availableVouchers, { headers })
+            .catch(() => null),
         ]);
 
         setItems(
@@ -229,7 +301,7 @@ export default function Checkout() {
           setShowLoginModal(true);
         } else {
           setErrorMsg(
-            err.response?.data?.message || "Không thể tải thông tin giỏ hàng."
+            err.response?.data?.message || CHECKOUT_MESSAGES.loadCartError
           );
         }
       } finally {
@@ -317,7 +389,8 @@ export default function Checkout() {
   }, [evaluatedVouchers, selectedVoucherId]);
 
   const voucherDiscount = selectedVoucher ? selectedVoucher.discountAmount : 0;
-  const shippingFee = shippingMethod === "express" ? 35000 : 0;
+  const shippingFee =
+    SHIPPING_FEES[shippingMethod] ?? SHIPPING_FEES.standard;
   const grandTotal = Math.max(0, subtotal - voucherDiscount) + shippingFee;
 
   const handleSelectAddressMode = (mode) => {
@@ -330,7 +403,7 @@ export default function Checkout() {
     } else {
       setFullName("");
       setPhone("");
-      setProvinceCode("79");
+      setProvinceCode(CHECKOUT_DEFAULTS.provinceCode);
       setDistrictCode("");
       setWardName("");
       setStreetAddress("");
@@ -360,12 +433,12 @@ export default function Checkout() {
     }
 
     if (items.length === 0) {
-      setErrorMsg("Giỏ hàng đang trống, vui lòng chọn sách trước khi đặt hàng.");
+      setErrorMsg(CHECKOUT_MESSAGES.emptyCartError);
       return;
     }
 
     if (!fullName.trim() || !phone.trim()) {
-      setErrorMsg("Vui lòng điền đầy đủ Họ tên và Số điện thoại người nhận.");
+      setErrorMsg(CHECKOUT_MESSAGES.missingReceiverError);
       return;
     }
 
@@ -375,16 +448,12 @@ export default function Checkout() {
         : newAddressString;
 
     if (addressMode === "saved" && !finalShippingAddress) {
-      setErrorMsg(
-        "Tài khoản chưa có địa chỉ lưu sẵn trên hệ thống. Vui lòng chọn 'Giao tới địa chỉ mới'."
-      );
+      setErrorMsg(CHECKOUT_MESSAGES.missingSavedAddressError);
       return;
     }
 
     if (addressMode === "new" && (!provinceCode || !streetAddress.trim())) {
-      setErrorMsg(
-        "Vui lòng chọn Tỉnh/Thành phố và nhập Địa chỉ cụ thể (số nhà, tên đường)."
-      );
+      setErrorMsg(CHECKOUT_MESSAGES.missingNewAddressError);
       return;
     }
 
@@ -438,7 +507,7 @@ export default function Checkout() {
         typeof ProductService.createOrder === "function"
           ? await ProductService.createOrder(payload)
           : (
-              await axios.post("/api/orders", payload, {
+              await axios.post(CHECKOUT_API_ENDPOINTS.orders, payload, {
                 headers: {
                   Authorization: `Bearer ${token}`,
                   Accept: "application/json",
@@ -456,7 +525,7 @@ export default function Checkout() {
 
         axios
           .put(
-            "/api/profile",
+            CHECKOUT_API_ENDPOINTS.profile,
             {
               username: keptName,
               name: keptName,
@@ -520,7 +589,7 @@ export default function Checkout() {
         setErrorMsg(
           firstValidationMsg ||
             err.response?.data?.message ||
-            "Đặt hàng không thành công. Vui lòng kiểm tra lại thông tin."
+            CHECKOUT_MESSAGES.placeOrderError
         );
       }
     } finally {
@@ -537,9 +606,9 @@ export default function Checkout() {
 
       <ConfirmModal
         open={confirmOrderModal.open}
-        variant="primary"
-        title="Xác nhận đặt đơn hàng"
-        message="Bạn có chắc chắn muốn đặt đơn hàng này không? Sau khi nhấn xác nhận, đơn hàng sẽ được tạo và chuyển sang trạng thái chờ xử lý."
+        variant={CHECKOUT_CONFIRM_MODAL_CONFIG.variant}
+        title={CHECKOUT_CONFIRM_MODAL_CONFIG.title}
+        message={CHECKOUT_CONFIRM_MODAL_CONFIG.message}
         detailText={
           confirmOrderModal.open
             ? `${fullName.trim()} (${phone.trim()}) • ${
@@ -547,8 +616,8 @@ export default function Checkout() {
               } • Tổng: ${grandTotal.toLocaleString("vi-VN")} ₫`
             : ""
         }
-        confirmText="Xác nhận đặt hàng"
-        cancelText="Hủy bỏ"
+        confirmText={CHECKOUT_CONFIRM_MODAL_CONFIG.confirmText}
+        cancelText={CHECKOUT_CONFIRM_MODAL_CONFIG.cancelText}
         loading={submitting}
         onConfirm={handleConfirmPlaceOrder}
         onCancel={() =>

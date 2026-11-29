@@ -5,7 +5,37 @@ import ProductListView from "../components/ProductListView";
 import LoginRequiredModal from "../components/LoginRequiredModal";
 import ProductService from "../services/ProductService";
 
-const PER_PAGE = 12;
+// ============================================================================
+// CẤU HÌNH TRANG DANH SÁCH SẢN PHẨM (PRODUCT LIST CONFIG)
+// ============================================================================
+const PRODUCTS_API_ENDPOINT = "/api/products";
+const FILTER_OPTIONS_API_ENDPOINT = "/api/products/filter-options";
+const PER_PAGE = 12; // Số sách hiển thị trên mỗi trang
+const DEFAULT_SORT = "bestseller"; // Kiểu sắp xếp mặc định
+const TOAST_DURATION_MS = 3000; // Thời gian hiển thị thông báo giỏ hàng (ms)
+const MAX_VISIBLE_PAGE_BUTTONS = 6; // Số nút trang tối đa hiển thị trước khi rút gọn "..."
+
+const INITIAL_OPEN_SECTIONS = {
+  categories: true,
+  rating: true,
+  authors: true,
+  publishers: true,
+  publishYear: true,
+  price: true,
+};
+
+const DEFAULT_SORT_BAR_METRICS = {
+  top: 0,
+  spacerHeight: 52,
+  sidebarStickyTop: 168,
+};
+
+const PRODUCT_LIST_MESSAGES = {
+  loadError: "Không thể tải dữ liệu sách từ hệ thống.",
+  addToCartError: "Không thể thêm vào giỏ hàng, vui lòng thử lại.",
+  addToCartSuccess: (bookTitle) => `Đã thêm "${bookTitle}" vào giỏ hàng.`,
+};
+// ============================================================================
 
 function readUrlParams() {
   const sp = new URLSearchParams(window.location.search);
@@ -46,7 +76,7 @@ function readUrlParams() {
     maxYear: sp.get("max_year") || "",
     minPrice: sp.get("min_price") || "",
     maxPrice: sp.get("max_price") || "",
-    sort: sp.get("sort") || "bestseller",
+    sort: sp.get("sort") || DEFAULT_SORT,
     page: Math.max(1, Number(sp.get("page")) || 1),
   };
 }
@@ -83,14 +113,7 @@ export default function ProductList({
   });
   const [authorSearch, setAuthorSearch] = useState("");
   const [publisherSearch, setPublisherSearch] = useState("");
-  const [openSections, setOpenSections] = useState({
-    categories: true,
-    rating: true,
-    authors: true,
-    publishers: true,
-    publishYear: true,
-    price: true,
-  });
+  const [openSections, setOpenSections] = useState(INITIAL_OPEN_SECTIONS);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [loading, setLoading] = useState(!isFromProp);
   const [error, setError] = useState("");
@@ -99,11 +122,9 @@ export default function ProductList({
 
   // State & Ref đo vị trí fixed của thanh sắp xếp ngay dưới Navbar
   const sortBarRef = useRef(null);
-  const [sortBarMetrics, setSortBarMetrics] = useState({
-    top: 0,
-    spacerHeight: 52,
-    sidebarStickyTop: 168,
-  });
+  const [sortBarMetrics, setSortBarMetrics] = useState(
+    DEFAULT_SORT_BAR_METRICS
+  );
 
   useEffect(() => {
     const headerEl =
@@ -121,7 +142,7 @@ export default function ProductList({
 
       const barHeight = sortBarRef.current
         ? Math.round(sortBarRef.current.getBoundingClientRect().height)
-        : 52;
+        : DEFAULT_SORT_BAR_METRICS.spacerHeight;
 
       setSortBarMetrics({
         top,
@@ -199,7 +220,7 @@ export default function ProductList({
 
     let active = true;
     axios
-      .get("/api/products/filter-options", {
+      .get(FILTER_OPTIONS_API_ENDPOINT, {
         headers: { Accept: "application/json" },
       })
       .then((res) => {
@@ -220,7 +241,7 @@ export default function ProductList({
     };
   }, [isFromProp, products]);
 
-  // Tải đúng 12 cuốn sách của trang hiện tại theo điều kiện lọc từ API
+  // Tải đúng số cuốn sách của trang hiện tại theo điều kiện lọc từ API
   useEffect(() => {
     if (isFromProp) {
       const total = products.length;
@@ -272,7 +293,7 @@ export default function ProductList({
     }
 
     axios
-      .get(`/api/products?${params.toString()}`, {
+      .get(`${PRODUCTS_API_ENDPOINT}?${params.toString()}`, {
         headers: { Accept: "application/json" },
       })
       .then((res) => {
@@ -302,7 +323,7 @@ export default function ProductList({
         if (!active) return;
         setBooks([]);
         setPagination({ currentPage: 1, lastPage: 1, total: 0 });
-        setError("Không thể tải dữ liệu sách từ hệ thống.");
+        setError(PRODUCT_LIST_MESSAGES.loadError);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -327,7 +348,7 @@ export default function ProductList({
     if (filters.maxYear !== "") sp.set("max_year", filters.maxYear);
     if (filters.minPrice !== "") sp.set("min_price", filters.minPrice);
     if (filters.maxPrice !== "") sp.set("max_price", filters.maxPrice);
-    if (filters.sort && filters.sort !== "bestseller") {
+    if (filters.sort && filters.sort !== DEFAULT_SORT) {
       sp.set("sort", filters.sort);
     }
     if (filters.page > 1) sp.set("page", filters.page);
@@ -423,7 +444,7 @@ export default function ProductList({
       maxYear: "",
       minPrice: "",
       maxPrice: "",
-      sort: "bestseller",
+      sort: DEFAULT_SORT,
       page: 1,
     });
   };
@@ -458,7 +479,7 @@ export default function ProductList({
       window.dispatchEvent(new CustomEvent("cart-updated"));
       setCartToast({
         type: "success",
-        text: `Đã thêm "${book.name || book.title}" vào giỏ hàng.`,
+        text: PRODUCT_LIST_MESSAGES.addToCartSuccess(book.name || book.title),
       });
     } catch (err) {
       if (err?.response?.status === 401) {
@@ -469,11 +490,10 @@ export default function ProductList({
       setCartToast({
         type: "error",
         text:
-          err?.response?.data?.message ||
-          "Không thể thêm vào giỏ hàng, vui lòng thử lại.",
+          err?.response?.data?.message || PRODUCT_LIST_MESSAGES.addToCartError,
       });
     } finally {
-      setTimeout(() => setCartToast({ type: "", text: "" }), 3000);
+      setTimeout(() => setCartToast({ type: "", text: "" }), TOAST_DURATION_MS);
     }
   };
 
@@ -560,7 +580,7 @@ export default function ProductList({
 
   const pageNumbers = useMemo(() => {
     const { currentPage, lastPage } = pagination;
-    if (lastPage <= 6) {
+    if (lastPage <= MAX_VISIBLE_PAGE_BUTTONS) {
       return Array.from({ length: lastPage }, (_, i) => i + 1);
     }
     const pages = [1];

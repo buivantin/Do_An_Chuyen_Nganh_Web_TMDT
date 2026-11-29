@@ -1,6 +1,43 @@
 import React from "react";
 import CheckoutStepper from "./CheckoutStepper";
 
+// ============================================================================
+// CẤU HÌNH GIAO DIỆN GIỎ HÀNG (CART VIEW CONFIG)
+// ============================================================================
+const CART_ROUTES = {
+  home: "/",
+  products: "/products",
+  checkout: "/checkout",
+  productDetail: (productId) => `/products/${productId}`,
+  categoryFilter: (categoryId) => `/products?category_id=${categoryId}`,
+};
+
+const CART_VIEW_CONFIG = {
+  checkoutStep: 1,
+  skeletonCount: 2,
+  currencyLocale: "vi-VN",
+};
+
+const CART_TEXTS = {
+  breadcrumbHome: "Trang chủ",
+  breadcrumbProducts: "Sản phẩm",
+  breadcrumbCurrent: "Giỏ ấn phẩm",
+  eyebrow: "Quy trình hoàn tất bản đặt",
+  pageTitle: "Giỏ Ấn Phẩm Của Bạn",
+  emptyTitle: "Giỏ hàng của bạn đang trống",
+  emptySubtitle: "Hãy khám phá thêm các đầu sách hay và thêm vào giỏ nhé.",
+  continueShoppingBtn: "Tiếp tục mua sắm",
+  continueChoosingLink: "← Tiếp tục chọn thêm sách",
+  proceedCheckoutBtn: "Tiến hành giao nhận & thanh toán",
+  mobileCheckoutBtn: "Thanh toán",
+  summaryEyebrow: "Tuyển thư ký gửi",
+  summaryTitle: "Tóm Tắt Đơn Hàng",
+  standardShippingLabel: "Phí vận chuyển tiêu chuẩn",
+  freeShippingValue: "Miễn phí (0đ)",
+  vatNote: "(Đã bao gồm thuế GTGT)",
+};
+// ============================================================================
+
 function CartBookThumbnail({ item, alt }) {
   const initialSrc = item.resolvedImage;
   const fallbackSrc = item.fallbackImage;
@@ -66,25 +103,28 @@ export default function CartView({
       <div className="max-w-7xl mx-auto px-3 sm:px-4 py-5 sm:py-8 space-y-5 sm:space-y-8">
         {/* Breadcrumb */}
         <nav className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <a href="/" className="hover:text-[#9A5B13] transition">
-            Trang chủ
+          <a href={CART_ROUTES.home} className="hover:text-[#9A5B13] transition">
+            {CART_TEXTS.breadcrumbHome}
           </a>
           <span>&rsaquo;</span>
-          <a href="/products" className="hover:text-[#9A5B13] transition">
-            Sản phẩm
+          <a
+            href={CART_ROUTES.products}
+            className="hover:text-[#9A5B13] transition"
+          >
+            {CART_TEXTS.breadcrumbProducts}
           </a>
           <span>&rsaquo;</span>
-          <span className="text-[#9A5B13]">Giỏ ấn phẩm</span>
+          <span className="text-[#9A5B13]">{CART_TEXTS.breadcrumbCurrent}</span>
         </nav>
 
         {/* Tiêu đề & Thanh tiến trình */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-stone-200/80 pb-4 sm:pb-5">
           <div>
             <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-widest text-[#9A5B13]">
-              Quy trình hoàn tất bản đặt
+              {CART_TEXTS.eyebrow}
             </div>
             <h1 className="font-serif text-2xl sm:text-4xl font-bold text-[#1A1A1A] mt-1 tracking-tight">
-              Giỏ Ấn Phẩm Của Bạn
+              {CART_TEXTS.pageTitle}
             </h1>
             <p className="text-xs sm:text-sm text-stone-500 mt-1">
               Hiện có <strong className="text-stone-800">{items.length}</strong>{" "}
@@ -94,7 +134,7 @@ export default function CartView({
           </div>
 
           <CheckoutStepper
-            currentStep={1}
+            currentStep={CART_VIEW_CONFIG.checkoutStep}
             canProceedCheckout={items.length > 0}
           />
         </div>
@@ -116,20 +156,22 @@ export default function CartView({
         {loading ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-pulse">
             <div className="lg:col-span-7 space-y-3.5">
-              {Array.from({ length: 2 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="bg-white border border-stone-200/80 rounded-2xl p-4 flex gap-4"
-                >
-                  <div className="w-20 sm:w-24 aspect-[3/4] bg-stone-200 rounded-xl shrink-0" />
-                  <div className="flex-1 space-y-2.5 py-1">
-                    <div className="h-4 w-24 bg-stone-200 rounded" />
-                    <div className="h-5 w-3/4 bg-stone-200 rounded" />
-                    <div className="h-3.5 w-1/2 bg-stone-200 rounded" />
-                    <div className="h-8 w-32 bg-stone-200 rounded-lg mt-2" />
+              {Array.from({ length: CART_VIEW_CONFIG.skeletonCount }).map(
+                (_, i) => (
+                  <div
+                    key={i}
+                    className="bg-white border border-stone-200/80 rounded-2xl p-4 flex gap-4"
+                  >
+                    <div className="w-20 sm:w-24 aspect-[3/4] bg-stone-200 rounded-xl shrink-0" />
+                    <div className="flex-1 space-y-2.5 py-1">
+                      <div className="h-4 w-24 bg-stone-200 rounded" />
+                      <div className="h-5 w-3/4 bg-stone-200 rounded" />
+                      <div className="h-3.5 w-1/2 bg-stone-200 rounded" />
+                      <div className="h-8 w-32 bg-stone-200 rounded-lg mt-2" />
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              )}
             </div>
             <div className="lg:col-span-5 bg-white border border-stone-200/80 rounded-2xl p-6 h-64" />
           </div>
@@ -148,17 +190,17 @@ export default function CartView({
               </svg>
             </div>
             <h2 className="font-serif text-xl font-bold text-stone-900">
-              Giỏ hàng của bạn đang trống
+              {CART_TEXTS.emptyTitle}
             </h2>
             <p className="text-xs sm:text-sm text-stone-500">
-              Hãy khám phá thêm các đầu sách hay và thêm vào giỏ nhé.
+              {CART_TEXTS.emptySubtitle}
             </p>
             <div className="pt-2">
               <a
-                href="/products"
+                href={CART_ROUTES.products}
                 className="inline-block bg-[#141414] hover:bg-stone-800 text-white text-xs sm:text-sm font-semibold px-5 py-2.5 rounded-xl transition"
               >
-                Tiếp tục mua sắm
+                {CART_TEXTS.continueShoppingBtn}
               </a>
             </div>
           </div>
@@ -169,7 +211,7 @@ export default function CartView({
               {items.map((item) => {
                 const isBusy = updatingId === item.id;
                 const detailHref = item.productId
-                  ? `/products/${item.productId}`
+                  ? CART_ROUTES.productDetail(item.productId)
                   : undefined;
                 const unitPrice = Number(item.price || 0);
                 const originalPrice = Number(item.originalPrice || 0);
@@ -198,8 +240,10 @@ export default function CartView({
                               <a
                                 href={
                                   item.categoryId
-                                    ? `/products?category_id=${item.categoryId}`
-                                    : "/products"
+                                    ? CART_ROUTES.categoryFilter(
+                                        item.categoryId
+                                      )
+                                    : CART_ROUTES.products
                                 }
                                 className="inline-block bg-[#EFECE6] hover:bg-[#E5DFD3] text-[#9A5B13] text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded transition"
                               >
@@ -293,11 +337,17 @@ export default function CartView({
                         {/* Đơn giá */}
                         <div className="mt-2 flex items-baseline gap-2">
                           <span className="text-sm sm:text-base font-bold text-[#9A5B13]">
-                            {unitPrice.toLocaleString("vi-VN")} ₫
+                            {unitPrice.toLocaleString(
+                              CART_VIEW_CONFIG.currencyLocale
+                            )}{" "}
+                            ₫
                           </span>
                           {hasDiscount && (
                             <span className="text-[11px] sm:text-xs text-stone-400 line-through">
-                              {originalPrice.toLocaleString("vi-VN")} ₫
+                              {originalPrice.toLocaleString(
+                                CART_VIEW_CONFIG.currencyLocale
+                              )}{" "}
+                              ₫
                             </span>
                           )}
                         </div>
@@ -342,7 +392,10 @@ export default function CartView({
                             Thành tiền:
                           </span>
                           <span className="text-xs sm:text-sm font-bold text-stone-900">
-                            {lineSubtotal.toLocaleString("vi-VN")} ₫
+                            {lineSubtotal.toLocaleString(
+                              CART_VIEW_CONFIG.currencyLocale
+                            )}{" "}
+                            ₫
                           </span>
                         </div>
 
@@ -379,10 +432,10 @@ export default function CartView({
             <aside className="lg:col-span-5 xl:col-span-4 bg-white border border-stone-200/80 rounded-2xl p-4 sm:p-6 space-y-4 shadow-2xs lg:sticky lg:top-32">
               <div className="border-b border-stone-100 pb-3">
                 <div className="text-[10px] font-bold uppercase tracking-widest text-[#9A5B13]">
-                  Tuyển thư ký gửi
+                  {CART_TEXTS.summaryEyebrow}
                 </div>
                 <h2 className="font-serif text-xl font-bold text-[#1A1A1A] mt-0.5">
-                  Tóm Tắt Đơn Hàng
+                  {CART_TEXTS.summaryTitle}
                 </h2>
               </div>
 
@@ -390,13 +443,13 @@ export default function CartView({
                 <div className="flex justify-between text-stone-600">
                   <span>Tạm tính ấn phẩm ({totalBooks} cuốn)</span>
                   <span className="font-bold text-stone-900">
-                    {subtotal.toLocaleString("vi-VN")}đ
+                    {subtotal.toLocaleString(CART_VIEW_CONFIG.currencyLocale)}đ
                   </span>
                 </div>
                 <div className="flex justify-between text-stone-600">
-                  <span>Phí vận chuyển tiêu chuẩn</span>
+                  <span>{CART_TEXTS.standardShippingLabel}</span>
                   <span className="font-bold text-[#9A5B13]">
-                    Miễn phí (0đ)
+                    {CART_TEXTS.freeShippingValue}
                   </span>
                 </div>
               </div>
@@ -409,12 +462,12 @@ export default function CartView({
                     tạm tính
                   </div>
                   <div className="text-[10px] text-stone-500 mt-0.5">
-                    (Đã bao gồm thuế GTGT)
+                    {CART_TEXTS.vatNote}
                   </div>
                 </div>
 
                 <div className="font-serif text-2xl sm:text-3xl font-bold text-[#1A1A1A] tracking-tight text-right">
-                  {subtotal.toLocaleString("vi-VN")}
+                  {subtotal.toLocaleString(CART_VIEW_CONFIG.currencyLocale)}
                   <span className="text-base sm:text-lg font-sans font-bold ml-0.5">
                     đ
                   </span>
@@ -422,18 +475,18 @@ export default function CartView({
               </div>
 
               <a
-                href="/checkout"
+                href={CART_ROUTES.checkout}
                 className="w-full bg-[#141414] hover:bg-stone-800 text-white text-xs sm:text-sm font-bold uppercase tracking-wider py-3.5 px-4 rounded-xl flex items-center justify-center gap-2 transition shadow-sm"
               >
-                <span>Tiến hành giao nhận &amp; thanh toán</span>
+                <span>{CART_TEXTS.proceedCheckoutBtn}</span>
                 <span>&rarr;</span>
               </a>
 
               <a
-                href="/products"
+                href={CART_ROUTES.products}
                 className="w-full text-center block text-xs font-semibold text-stone-500 hover:text-[#9A5B13] transition pt-1"
               >
-                &larr; Tiếp tục chọn thêm sách
+                {CART_TEXTS.continueChoosingLink}
               </a>
             </aside>
           </div>
@@ -449,15 +502,15 @@ export default function CartView({
                 Tổng tạm tính ({totalBooks} cuốn)
               </div>
               <div className="font-serif text-lg font-bold text-[#9A5B13] leading-tight truncate">
-                {subtotal.toLocaleString("vi-VN")} ₫
+                {subtotal.toLocaleString(CART_VIEW_CONFIG.currencyLocale)} ₫
               </div>
             </div>
 
             <a
-              href="/checkout"
+              href={CART_ROUTES.checkout}
               className="px-4 py-2.5 rounded-xl bg-[#141414] text-white text-xs font-bold uppercase tracking-wider shrink-0 flex items-center gap-1.5 shadow-xs"
             >
-              <span>Thanh toán</span>
+              <span>{CART_TEXTS.mobileCheckoutBtn}</span>
               <span>&rarr;</span>
             </a>
           </div>
