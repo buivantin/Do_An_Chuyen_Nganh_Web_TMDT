@@ -1,64 +1,58 @@
 # Do_An_Chuyen_Nganh_Web_TMDT
 
-## Cài đặt
+Website Thương mại điện tử **bán sách**, thanh toán khi nhận hàng (COD).  
+Đồ án chuyên ngành – Nhóm 09.
 
-*## Yêu cầu hệ thống
-- **Backend:** PHP 8.2+, Composer, MySQL.
-- **Frontend:** Node.js (>= 18.x), npm.
+- **Repo:** https://github.com/buivantin/Do_An_Chuyen_Nganh_Web_TMDT
+- **Trello:** https://trello.com/b/mLdq6ncl/da-tmdt-bookstore
+- **Video demo:** https://drive.google.com/drive/folders/1GMMaSSXy6Trt30DX-MQM5nT3AiCWTZeZ
 
+## 1. Giới thiệu
 
+Đề tài: Website Thương mại điện tử (Bán sách), phạm vi gồm các chức năng bắt buộc TM-01 → TM-15 theo đặc tả yêu cầu 6 đề tài mẫu.  
+Kiến trúc: **Controller – Service – Repository**.  
+Phân quyền: Khách vãng lai, Khách hàng, Quản trị viên.
 
-1. Clone repo và vào thư mục dự án:
-   ```
-   git clone <link-repo>
-   cd <ten-thu-muc>
-   ```
-2. Cài thư viện:
-   ```
-   composer install
-   ```
-3. Tạo file môi trường:
-   ```
-   copy .env.example .env
-   php artisan key:generate
-   ```
-4. Tạo database `bookstore` trong MySQL, rồi sửa các biến `DB_*` trong `.env` (`DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`).
-5. Tạo bảng:
-   ```
-   php artisan migrate
-   ```
-6. Chạy dự án:
-   ```
-   php artisan serve
-   ```
-7. Kiểm tra kết nối CSDL: http://127.0.0.1:8000/db-check
+### Chức năng chính
 
-> Lưu ý: không commit file `.env`.
+| Mã | Chức năng | Phụ trách |
+| :--- | :--- | :--- |
+| TM-01 | Trang chủ | TV3 |
+| TM-02 | Tìm kiếm, lọc sản phẩm | TV3 |
+| TM-03 | Chi tiết sách | TV3 |
+| TM-04 | Đăng ký, đăng nhập, phân quyền | TV2 |
+| TM-05 | Giỏ hàng | TV5 |
+| TM-06 | Đặt hàng (COD, transaction) | TV2 |
+| TM-07 | Đơn hàng của tôi | TV5 |
+| TM-08 | Hồ sơ cá nhân | TV1 |
+| TM-11 | Quản lý danh mục | TV4 |
+| TM-12 | Quản lý sản phẩm | TV4 |
+| TM-13 | Quản lý đơn hàng (Admin) | TV5 |
+| TM-14 | Quản lý người dùng (Admin) | TV1 |
 
-## Hướng dẫn cài đặt & Kết nối CSDL (Development)
+## 2. Công nghệ
 
-1. Sao chép file môi trường:
-   `cp .env.example .env` (hoặc tạo file .env)
-2. Cấu hình thông số CSDL trong file `.env`:
-   - `DB_DATABASE=bookstore`
-   - `DB_USERNAME=root`
-   - `DB_PASSWORD=`
-3. Tạo CSDL `bookstore` trong MySQL local.
-4. Chạy lệnh kiểm tra kết nối tại đường dẫn `/db-check`.
+- **Backend:** Laravel 10+, PHP 8.2+, Composer
+- **Frontend:** React + Vite, Node.js ≥ 18.x, npm
+- **CSDL:** MySQL
+- **Kiến trúc:** Controller – Service – Repository
+- **Quản lý tiến độ:** Trello
+- **Quản lý mã nguồn:** Git/GitHub (nhánh `main`, `develop`, `feature/*`)
 
-## Hướng dẫn Khởi tạo Cơ sở dữ liệu và Dữ liệu mẫu
+## 3. Yêu cầu hệ thống
 
-Chạy các lệnh sau trong Terminal để tạo bảng và nạp dữ liệu thử nghiệm:
+- PHP 8.2+
+- Composer
+- MySQL 8+
+- Node.js ≥ 18.x và npm
+
+> **Vì sao cần các yêu cầu này?**  
+> Laravel 10 yêu cầu PHP 8.1+ (nhóm dùng 8.2+); Composer để tải thư viện PHP; MySQL để lưu dữ liệu; Node.js/npm để build giao diện React.
+
+## 4. Cài đặt Backend
+
+### Bước 1. Clone repo và vào thư mục dự án
 
 ```bash
-# 1. Chạy migration tạo 6 bảng CSDL
-php artisan migrate
-
-# 2. Nạp dữ liệu mẫu (5 danh mục, 30 sách, 10 khách hàng, 1 admin, 10 đơn hàng)
-php artisan db:seed
-
-# Hoặc làm mới CSDL và nạp lại từ đầu:
-php artisan migrate:fresh --seed
-
-# Link video DEMO
-https://drive.google.com/drive/folders/1GMMaSSXy6Trt30DX-MQM5nT3AiCWTZeZ
+git clone https://github.com/buivantin/Do_An_Chuyen_Nganh_Web_TMDT
+cd Do_An_Chuyen_Nganh_Web_TMDT
