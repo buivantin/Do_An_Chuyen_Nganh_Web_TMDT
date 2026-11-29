@@ -520,7 +520,9 @@ export default function VoucherManagement() {
                 <th className="py-3.5 px-4">Lượt sử dụng</th>
                 <th className="py-3.5 px-4">Thời gian áp dụng</th>
                 <th className="py-3.5 px-4 text-center">Trạng thái</th>
-                <th className="py-3.5 px-4 text-right">Thao tác</th>
+                <th className="py-3.5 px-4 text-center whitespace-nowrap">
+                  Thao tác
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 text-sm">
@@ -616,8 +618,8 @@ export default function VoucherManagement() {
                         {renderStatusBadge(v)}
                       </td>
 
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1.5">
+                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                        <div className="inline-flex items-center justify-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleEdit(v)}
@@ -628,7 +630,7 @@ export default function VoucherManagement() {
                           <button
                             type="button"
                             onClick={() => requestToggleStatus(v)}
-                            className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold transition cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 border border-stone-200/80 text-stone-700 text-xs font-semibold transition cursor-pointer"
                           >
                             {v.status === "active" ? "Tắt" : "Bật"}
                           </button>

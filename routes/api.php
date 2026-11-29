@@ -71,24 +71,34 @@ Route::middleware('auth:sanctum')->group(function () {
 Route::middleware(['auth:sanctum', 'admin'])->prefix('admin')->group(function () {
     Route::get('/', fn () => response()->json(['message' => 'Chào mừng Admin']));
 
-    // Thống kê Dashboard & Quản lý đánh giá
+// Thống kê Dashboard & Quản lý đánh giá
     Route::get('/dashboard', function (Request $request) {
         $startDate = $request->query('start_date');
         $endDate = $request->query('end_date');
 
-        $productsQuery = DB::table('products')
+        // Thống kê toàn bộ đầu sách hiện có trong kho (không lọc theo ngày)
+        $allProductsQuery = DB::table('products');
+        $totalBooks = (clone $allProductsQuery)->count();
+        $outOfStockBooks = (clone $allProductsQuery)->where('stock', '<=', 0)->count();
+        $lowStockBooks = (clone $allProductsQuery)->whereBetween('stock', [1, 5])->count();
+        $inStockBooks = max(0, $totalBooks - $lowStockBooks - $outOfStockBooks);
+
+        $newInPeriodBooks = DB::table('products')
             ->when($startDate && $endDate, function ($query) use ($startDate, $endDate) {
                 $query->whereDate('created_at', '>=', $startDate)
                       ->whereDate('created_at', '<=', $endDate);
-            });
+            })
+            ->count();
 
         $booksSummary = [
-            'total'        => (clone $productsQuery)->count(),
-            'low_stock'    => (clone $productsQuery)->where('stock', 1)->count(),
-            'out_of_stock' => (clone $productsQuery)->where('stock', 0)->count(),
+            'total'         => $totalBooks,
+            'in_stock'      => $inStockBooks,
+            'low_stock'     => $lowStockBooks,
+            'out_of_stock'  => $outOfStockBooks,
+            'new_in_period' => $newInPeriodBooks,
         ];
 
-        $orders = DB::table('orders')
+    $orders = DB::table('orders')
             ->when($startDate && $endDate, function ($query) use ($startDate, $endDate) {
                 $query->whereDate('created_at', '>=', $startDate)
                       ->whereDate('created_at', '<=', $endDate);
@@ -103,7 +113,12 @@ Route::middleware(['auth:sanctum', 'admin'])->prefix('admin')->group(function ()
                 DB::raw('DATE(created_at) as created_at')
             )
             ->orderByDesc('created_at')
-            ->get();
+            ->orderByDesc('id')
+            ->get()
+            ->map(function ($order) {
+                $order->order_code = '#MS' . str_pad((string) $order->id, 4, '0', STR_PAD_LEFT);
+                return $order;
+            });
 
         $revenues = DB::table('orders')
             ->where('status', 'completed')

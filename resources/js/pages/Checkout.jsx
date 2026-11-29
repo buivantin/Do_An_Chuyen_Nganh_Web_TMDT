@@ -7,6 +7,19 @@ import ConfirmModal from "../components/ConfirmModal";
 import ProductService from "../services/ProductService";
 import { formatVietnamAddress } from "../components/VietnamAddressSelector";
 
+function formatOrderCode(order) {
+  if (!order) return "#MS0001";
+  const rawCode = order.order_code || order.code;
+  if (rawCode) {
+    const normalized = String(rawCode).trim().replace(/^#?DH/i, "MS");
+    return normalized.startsWith("#") ? normalized : `#${normalized}`;
+  }
+  if (order.id) {
+    return `#MS${String(order.id).padStart(4, "0")}`;
+  }
+  return "#MS0001";
+}
+
 function getStoredUser() {
   try {
     const raw = localStorage.getItem("user");
@@ -460,10 +473,7 @@ export default function Checkout() {
 
       const createdOrder = response?.data || response?.order || response || {};
       setOrderSuccess({
-        code:
-          createdOrder.order_code ||
-          createdOrder.code ||
-          (createdOrder.id ? `#MS${createdOrder.id}` : "#MS2026"),
+        code: formatOrderCode(createdOrder),
         receiver: fullName.trim(),
         phone: phone.trim(),
         address: finalShippingAddress,
