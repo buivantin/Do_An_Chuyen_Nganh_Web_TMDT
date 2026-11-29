@@ -933,13 +933,14 @@ export default function CheckoutView({
                     const isSelected =
                       selectedVoucher &&
                       String(selectedVoucher.id) === String(voucher.id);
+                    const isUsed = Boolean(voucher.isUsed);
 
                     return (
                       <div
                         key={voucher.id}
                         className={`rounded-2xl border p-3.5 transition flex items-center justify-between gap-3 ${
                           !voucher.isEligible
-                            ? "bg-stone-50 border-stone-200/80 opacity-65"
+                            ? "bg-stone-50 border-stone-200/80 opacity-75"
                             : isSelected
                             ? "bg-[#FAF6F0] border-[#9A5B13] shadow-2xs"
                             : "bg-white border-stone-200 hover:border-[#9A5B13]/60"
@@ -947,12 +948,25 @@ export default function CheckoutView({
                       >
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="px-2 py-0.5 rounded bg-[#141414] text-white text-[10px] font-extrabold tracking-wider">
+                            <span
+                              className={`px-2 py-0.5 rounded text-white text-[10px] font-extrabold tracking-wider ${
+                                isUsed ? "bg-stone-400" : "bg-[#141414]"
+                              }`}
+                            >
                               {voucher.code}
                             </span>
-                            <span className="text-xs font-bold text-[#9A5B13]">
+                            <span
+                              className={`text-xs font-bold ${
+                                isUsed ? "text-stone-500" : "text-[#9A5B13]"
+                              }`}
+                            >
                               {voucher.discountLabel}
                             </span>
+                            {isUsed && (
+                              <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-600">
+                                Đã sử dụng
+                              </span>
+                            )}
                           </div>
 
                           <div className="text-xs sm:text-sm font-bold text-stone-900 line-clamp-1">
@@ -974,28 +988,41 @@ export default function CheckoutView({
                             )}
                           </div>
 
-                          {!voucher.isEligible && (
-                            <p className="text-[11px] font-semibold text-amber-700 pt-0.5">
-                              Mua thêm{" "}
-                              {voucher.missingAmount.toLocaleString("vi-VN")}đ để
-                              áp dụng voucher này
+                          {isUsed ? (
+                            <p className="text-[11px] font-semibold text-rose-600 pt-0.5">
+                              {voucher.reason ||
+                                voucher.serverReason ||
+                                "Bạn đã sử dụng voucher này rồi."}
                             </p>
+                          ) : (
+                            !voucher.isEligible && (
+                              <p className="text-[11px] font-semibold text-amber-700 pt-0.5">
+                                {voucher.serverReason ||
+                                  `Mua thêm ${voucher.missingAmount.toLocaleString(
+                                    "vi-VN"
+                                  )}đ để áp dụng voucher này`}
+                              </p>
+                            )
                           )}
                         </div>
 
                         <button
                           type="button"
-                          disabled={!voucher.isEligible}
+                          disabled={!voucher.isEligible || isUsed}
                           onClick={() => onApplyVoucher?.(voucher)}
                           className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition ${
-                            !voucher.isEligible
+                            !voucher.isEligible || isUsed
                               ? "bg-stone-200 text-stone-400 cursor-not-allowed"
                               : isSelected
                               ? "bg-[#9A5B13] text-white cursor-pointer"
                               : "bg-[#141414] hover:bg-stone-800 text-white cursor-pointer"
                           }`}
                         >
-                          {isSelected ? "Đang dùng" : "Áp dụng"}
+                          {isUsed
+                            ? "Đã dùng"
+                            : isSelected
+                            ? "Đang dùng"
+                            : "Áp dụng"}
                         </button>
                       </div>
                     );

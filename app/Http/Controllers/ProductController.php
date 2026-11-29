@@ -36,8 +36,38 @@ class ProductController extends Controller
 
     public function showPublic(int $id): JsonResponse
     {
-        $query = Product::with('category:id,name');
+        $hasOrderItems = Schema::hasTable('order_items') && Schema::hasTable('orders');
+        $hasReviews = Schema::hasTable('reviews');
+        $hasReviewStatus = $hasReviews && Schema::hasColumn('reviews', 'status');
+
+        $query = Product::with('category:id,name')->select('products.*');
         $this->applyActiveScope($query, 'products');
+
+        if ($hasOrderItems) {
+            $soldSub = DB::table('order_items')
+                ->join('orders', 'order_items.order_id', '=', 'orders.id')
+                ->where('orders.status', '!=', 'cancelled')
+                ->whereColumn('order_items.product_id', 'products.id')
+                ->selectRaw('COALESCE(SUM(order_items.quantity), 0)');
+
+            $query->selectSub($soldSub, 'sold_count');
+        }
+
+        if ($hasReviews) {
+            $ratingSub = DB::table('reviews')
+                ->whereColumn('reviews.product_id', 'products.id')
+                ->when($hasReviewStatus, fn ($q) => $q->where('reviews.status', 'visible'))
+                ->selectRaw('ROUND(COALESCE(AVG(reviews.rating), 0), 1)');
+
+            $reviewCountSub = DB::table('reviews')
+                ->whereColumn('reviews.product_id', 'products.id')
+                ->when($hasReviewStatus, fn ($q) => $q->where('reviews.status', 'visible'))
+                ->selectRaw('COUNT(*)');
+
+            $query->selectSub($ratingSub, 'rating');
+            $query->selectSub($reviewCountSub, 'reviews_count');
+        }
+
         $product = $query->find($id);
 
         if (!$product) {

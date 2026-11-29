@@ -2,14 +2,41 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Order;
 use App\Models\User;
 use App\Models\Voucher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 class VoucherController extends Controller
 {
+    /**
+     * Lấy danh sách ID các voucher mà user đã sử dụng (từ đơn hàng chưa hủy & bảng user_vouchers)
+     */
+    private function getUserUsedVoucherIds(int $userId): array
+    {
+        $fromOrders = Order::where('user_id', $userId)
+            ->whereNotNull('voucher_id')
+            ->where('status', '!=', 'cancelled')
+            ->pluck('voucher_id')
+            ->map(fn ($id) => (int) $id)
+            ->toArray();
+
+        $fromPivot = [];
+        if (Schema::hasTable('user_vouchers')) {
+            $fromPivot = DB::table('user_vouchers')
+                ->where('user_id', $userId)
+                ->whereNotNull('used_at')
+                ->pluck('voucher_id')
+                ->map(fn ($id) => (int) $id)
+                ->toArray();
+        }
+
+        return array_values(array_unique(array_merge($fromOrders, $fromPivot)));
+    }
+
     /**
      * Chuẩn hóa dữ liệu Voucher trả về cho Frontend (khớp cả tên cột DB lẫn tên biến UI)
      */
@@ -273,22 +300,31 @@ class VoucherController extends Controller
     {
         $user = $request->user();
         $subtotal = (float) $request->query('subtotal', 0);
+        $usedVoucherIds = $this->getUserUsedVoucherIds((int) $user->id);
 
         $vouchers = Voucher::available()
             ->orderByDesc('discount_amount')
             ->get()
-            ->filter(function (Voucher $v) use ($user) {
-                // Nếu hết lượt sử dụng thì ẩn khỏi ví khách hàng
-                if ($v->usage_limit > 0 && $v->used_count >= $v->usage_limit) {
-                    return false;
-                }
-                // Nếu là voucher phát độc quyền (Ưu tiên cấp cao / Random) thì chỉ hiện cho người có tên
+            ->filter(function (Voucher $v) use ($user, $usedVoucherIds) {
+                $isUsedByUser = in_array((int) $v->id, $usedVoucherIds, true);
+
+                // Nếu là voucher phát độc quyền thì giữ lại nếu user có tên (kể cả đã dùng để hiện thông báo)
                 if ($v->is_exclusive) {
                     return $v->users()
                         ->where('users.id', $user->id)
-                        ->whereNull('user_vouchers.used_at')
                         ->exists();
                 }
+
+                // Nếu chính user này đã dùng voucher rồi thì vẫn hiển thị để báo "Bạn đã sử dụng voucher này rồi"
+                if ($isUsedByUser) {
+                    return true;
+                }
+
+                // Nếu hết lượt sử dụng chung thì ẩn khỏi ví khách hàng
+                if ($v->usage_limit > 0 && $v->used_count >= $v->usage_limit) {
+                    return false;
+                }
+
                 // Nếu có giới hạn hạng thành viên thì chỉ hiện cho đúng hạng
                 if (is_array($v->target_tiers) && count($v->target_tiers) > 0) {
                     return in_array((int) $user->membership_tier, array_map('intval', $v->target_tiers), true);
@@ -296,17 +332,30 @@ class VoucherController extends Controller
                 if (!is_null($v->membership_tier) && (int) $user->membership_tier < (int) $v->membership_tier) {
                     return false;
                 }
+
                 return true;
             })
-            ->values()
-            ->map(function (Voucher $v) use ($user, $subtotal) {
-                $check = $v->validateForUser($user, $subtotal > 0 ? $subtotal : (float) $v->min_order_value);
+            ->map(function (Voucher $v) use ($user, $subtotal, $usedVoucherIds) {
+                $isUsedByUser = in_array((int) $v->id, $usedVoucherIds, true);
                 $data = $this->formatVoucher($v);
+
+                if ($isUsedByUser) {
+                    $data['is_used'] = true;
+                    $data['can_apply'] = false;
+                    $data['reason'] = 'Bạn đã sử dụng voucher này rồi.';
+                    $data['estimated_discount'] = 0;
+                    return $data;
+                }
+
+                $check = $v->validateForUser($user, $subtotal > 0 ? $subtotal : (float) $v->min_order_value);
+                $data['is_used'] = false;
                 $data['can_apply'] = $check['valid'];
                 $data['reason'] = $check['valid'] ? null : $check['message'];
                 $data['estimated_discount'] = $subtotal > 0 ? $v->calculateDiscount($subtotal) : 0;
                 return $data;
-            });
+            })
+            ->sortBy(fn (array $item) => $item['is_used'] ? 1 : 0)
+            ->values();
 
         return response()->json(['data' => $vouchers]);
     }
@@ -328,6 +377,10 @@ class VoucherController extends Controller
         $voucher = Voucher::where('code', $code)->first();
         if (!$voucher) {
             return response()->json(['message' => 'Mã giảm giá không tồn tại.'], 404);
+        }
+
+        if (in_array((int) $voucher->id, $this->getUserUsedVoucherIds((int) $user->id), true)) {
+            return response()->json(['message' => 'Bạn đã sử dụng voucher này rồi.'], 422);
         }
 
         $check = $voucher->validateForUser($user, $subtotal);

@@ -69,6 +69,48 @@ class ProductService
         return $query;
     }
 
+    private function attachProductStatsSubqueries($query)
+    {
+        if (Schema::hasTable('order_items') && Schema::hasTable('orders')) {
+            $soldSub = DB::table('order_items')
+                ->join('orders', 'order_items.order_id', '=', 'orders.id')
+                ->where('orders.status', '!=', 'cancelled')
+                ->whereColumn('order_items.product_id', 'products.id')
+                ->selectRaw('COALESCE(SUM(order_items.quantity), 0)');
+
+            $query->selectSub($soldSub, 'sold_count');
+        }
+
+        if (Schema::hasTable('reviews')) {
+            $hasReviewStatus = Schema::hasColumn('reviews', 'status');
+
+            $ratingSub = DB::table('reviews')
+                ->whereColumn('reviews.product_id', 'products.id')
+                ->when($hasReviewStatus, function ($q) {
+                    $q->where(function ($sub) {
+                        $sub->where('reviews.status', 'visible')
+                            ->orWhereNull('reviews.status');
+                    });
+                })
+                ->selectRaw('ROUND(COALESCE(AVG(reviews.rating), 0), 1)');
+
+            $reviewCountSub = DB::table('reviews')
+                ->whereColumn('reviews.product_id', 'products.id')
+                ->when($hasReviewStatus, function ($q) {
+                    $q->where(function ($sub) {
+                        $sub->where('reviews.status', 'visible')
+                            ->orWhereNull('reviews.status');
+                    });
+                })
+                ->selectRaw('COUNT(*)');
+
+            $query->selectSub($ratingSub, 'avg_rating');
+            $query->selectSub($reviewCountSub, 'reviews_count');
+        }
+
+        return $query;
+    }
+
     public function getHomeData(): array
     {
         $categoriesQuery = Category::where('status', 'active');
@@ -79,39 +121,22 @@ class ProductService
             ->orderBy('name', 'asc')
             ->get(['id', 'name', 'description']);
 
-        $productColumns = Schema::hasTable('products')
-            ? Schema::getColumnListing('products')
-            : [];
-        $groupedColumns = array_map(fn (string $col) => "products.{$col}", $productColumns);
-
-        $latestQuery = Product::with('category:id,name');
+        $latestQuery = Product::with('category:id,name')->select('products.*');
         $this->applyActiveProductScope($latestQuery, 'products');
+        $this->attachProductStatsSubqueries($latestQuery);
 
         $latestBooks = $latestQuery
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
+            ->orderByDesc('products.created_at')
+            ->orderByDesc('products.id')
             ->take(8)
             ->get()
             ->map(fn (Product $book) => $this->formatBook($book));
 
-        $bestsellerQuery = Product::with('category:id,name');
+        $bestsellerQuery = Product::with('category:id,name')->select('products.*');
         $this->applyActiveProductScope($bestsellerQuery, 'products');
+        $this->attachProductStatsSubqueries($bestsellerQuery);
 
         if (Schema::hasTable('order_items') && Schema::hasTable('orders')) {
-            $bestsellerQuery
-                ->leftJoin('order_items', 'products.id', '=', 'order_items.product_id')
-                ->leftJoin('orders', function ($join) {
-                    $join->on('order_items.order_id', '=', 'orders.id')
-                        ->where('orders.status', '!=', 'cancelled');
-                })
-                ->select('products.*', DB::raw('COALESCE(SUM(order_items.quantity), 0) as sold_count'));
-
-            if (!empty($groupedColumns)) {
-                $bestsellerQuery->groupBy($groupedColumns);
-            } else {
-                $bestsellerQuery->groupBy('products.id');
-            }
-
             $bestsellerQuery
                 ->orderByDesc('sold_count')
                 ->orderByDesc('products.id');
@@ -124,27 +149,11 @@ class ProductService
             ->get()
             ->map(fn (Product $book) => $this->formatBook($book));
 
-        $topRatedQuery = Product::with('category:id,name');
+        $topRatedQuery = Product::with('category:id,name')->select('products.*');
         $this->applyActiveProductScope($topRatedQuery, 'products');
+        $this->attachProductStatsSubqueries($topRatedQuery);
 
         if (Schema::hasTable('reviews')) {
-            $topRatedQuery
-                ->leftJoin('reviews', function ($join) {
-                    $join->on('products.id', '=', 'reviews.product_id')
-                        ->where('reviews.status', '=', 'visible');
-                })
-                ->select(
-                    'products.*',
-                    DB::raw('COALESCE(AVG(reviews.rating), 0) as avg_rating'),
-                    DB::raw('COUNT(reviews.id) as reviews_count')
-                );
-
-            if (!empty($groupedColumns)) {
-                $topRatedQuery->groupBy($groupedColumns);
-            } else {
-                $topRatedQuery->groupBy('products.id');
-            }
-
             $topRatedQuery
                 ->orderByDesc('avg_rating')
                 ->orderByDesc('products.id');
@@ -165,9 +174,10 @@ class ProductService
         $categoriesWithBooks = $categoriesWithBooksQuery
             ->orderBy('name', 'asc')
             ->with(['products' => function ($query) {
-                $query->with('category:id,name');
+                $query->with('category:id,name')->select('products.*');
                 $this->applyActiveProductScope($query, 'products');
-                $query->orderByDesc('id');
+                $this->attachProductStatsSubqueries($query);
+                $query->orderByDesc('products.id');
             }])
             ->get()
             ->map(function (Category $category) {

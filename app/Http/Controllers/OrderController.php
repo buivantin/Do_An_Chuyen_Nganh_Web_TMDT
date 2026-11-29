@@ -206,7 +206,7 @@ class OrderController extends Controller
 
     /**
      * Đặt hàng (POST /api/orders)
-     * Xác thực tuyệt đối Voucher ở Backend (chống giả mạo F12), chưa trừ kho ở bước này
+     * Tính đơn giá thực tế sau giảm giá sản phẩm & xác thực tuyệt đối Voucher ở Backend
      */
     public function store(Request $request)
     {
@@ -222,17 +222,33 @@ class OrderController extends Controller
             ], 422);
         }
 
+        $selectColumns = [
+            'cart_items.product_id',
+            'cart_items.quantity',
+            'products.name as product_name',
+            'products.price',
+            'products.stock',
+        ];
+        if (Schema::hasColumn('products', 'discount')) {
+            $selectColumns[] = 'products.discount';
+        }
+        if (Schema::hasColumn('products', 'discount_percent')) {
+            $selectColumns[] = 'products.discount_percent';
+        }
+
         $cartItems = DB::table('cart_items')
             ->join('products', 'cart_items.product_id', '=', 'products.id')
             ->where('cart_items.user_id', $user->id)
-            ->select(
-                'cart_items.product_id',
-                'cart_items.quantity',
-                'products.name as product_name',
-                'products.price',
-                'products.stock'
-            )
-            ->get();
+            ->select($selectColumns)
+            ->get()
+            ->map(function ($item) {
+                $rawPrice = (float) ($item->price ?? 0);
+                $discountPercent = min(100, max(0, (float) ($item->discount ?? $item->discount_percent ?? 0)));
+                $item->unit_price = $discountPercent > 0
+                    ? (float) round($rawPrice * (1 - $discountPercent / 100))
+                    : $rawPrice;
+                return $item;
+            });
 
         if ($cartItems->isEmpty()) {
             return response()->json([
@@ -254,7 +270,7 @@ class OrderController extends Controller
             }
         }
 
-        $subtotal = (float) $cartItems->sum(fn ($i) => $i->price * $i->quantity);
+        $subtotal = (float) $cartItems->sum(fn ($i) => $i->unit_price * $i->quantity);
 
         // Tự tính phí vận chuyển trên Server theo phương thức giao hàng (chống sửa F12)
         $shippingMethod = (string) $request->input('shipping_method', 'standard');
@@ -290,6 +306,22 @@ class OrderController extends Controller
 
                     if (!$appliedVoucher) {
                         abort(422, 'Mã giảm giá không tồn tại hoặc đã bị xóa.');
+                    }
+
+                    $alreadyUsedInOrders = Order::where('user_id', $user->id)
+                        ->where('voucher_id', $appliedVoucher->id)
+                        ->where('status', '!=', 'cancelled')
+                        ->exists();
+
+                    $alreadyUsedInPivot = Schema::hasTable('user_vouchers')
+                        && DB::table('user_vouchers')
+                            ->where('voucher_id', $appliedVoucher->id)
+                            ->where('user_id', $user->id)
+                            ->whereNotNull('used_at')
+                            ->exists();
+
+                    if ($alreadyUsedInOrders || $alreadyUsedInPivot) {
+                        abort(422, 'Bạn đã sử dụng voucher này rồi.');
                     }
 
                     $check = $appliedVoucher->validateForUser($user, $subtotal);
@@ -344,7 +376,7 @@ class OrderController extends Controller
                         'order_id' => $order->id,
                         'product_id' => $item->product_id,
                         'quantity' => $item->quantity,
-                        'price' => $item->price,
+                        'price' => $item->unit_price,
                         'created_at' => now(),
                         'updated_at' => now(),
                     ]);
