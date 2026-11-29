@@ -218,6 +218,7 @@ class ProductController extends Controller
             case 'title_desc':
                 $query->orderBy('products.name', 'desc');
                 break;
+            case 'publish_year_asc':
             case 'published_year_asc':
                 if (Schema::hasColumn('products', 'published_year')) {
                     $query->orderByRaw('products.published_year IS NULL ASC')
@@ -225,6 +226,7 @@ class ProductController extends Controller
                 }
                 $query->orderByDesc('products.id');
                 break;
+            case 'publish_year_desc':
             case 'published_year_desc':
                 if (Schema::hasColumn('products', 'published_year')) {
                     $query->orderByRaw('products.published_year IS NULL ASC')
