@@ -12,11 +12,54 @@ use Illuminate\Support\Facades\Schema;
 class ReviewController extends Controller
 {
     /**
+     * Chỉ lấy các đánh giá đang ở trạng thái hiển thị
+     */
+    private function applyVisibleScope($query)
+    {
+        if (Schema::hasColumn('reviews', 'status')) {
+            $query->where(function ($q) {
+                $q->where('status', 'visible')
+                  ->orWhereNull('status');
+            });
+        }
+
+        return $query;
+    }
+
+    /**
+     * Đồng bộ lại điểm sao trung bình & tổng lượt đánh giá hiển thị trên bảng products
+     */
+    private function syncProductRatingStats(int $productId): void
+    {
+        $visibleQuery = $this->applyVisibleScope(
+            Review::where('product_id', $productId)
+        );
+
+        $totalReviews = (clone $visibleQuery)->count();
+        $avgRating = $totalReviews > 0
+            ? round((float) (clone $visibleQuery)->avg('rating'), 1)
+            : 0;
+
+        $productUpdates = [];
+        if (Schema::hasColumn('products', 'rating')) {
+            $productUpdates['rating'] = $avgRating;
+        }
+        if (Schema::hasColumn('products', 'reviews_count')) {
+            $productUpdates['reviews_count'] = $totalReviews;
+        }
+        if (!empty($productUpdates)) {
+            Product::where('id', $productId)->update($productUpdates);
+        }
+    }
+
+    /**
      * Lấy thống kê & danh sách đánh giá theo sản phẩm (Public)
      */
     public function index(Request $request, $productId)
     {
-        $baseQuery = Review::where('product_id', $productId);
+        $baseQuery = $this->applyVisibleScope(
+            Review::where('product_id', $productId)
+        );
 
         $totalReviews = (clone $baseQuery)->count();
         $averageRating = $totalReviews > 0
@@ -31,9 +74,10 @@ class ReviewController extends Controller
             1 => (clone $baseQuery)->where('rating', 1)->count(),
         ];
 
-        $listQuery = Review::with('user:id,username,image_path')
-            ->where('product_id', $productId)
-            ->orderByDesc('created_at');
+        $listQuery = $this->applyVisibleScope(
+            Review::with('user:id,username,image_path')
+                ->where('product_id', $productId)
+        )->orderByDesc('created_at');
 
         $starFilter = (int) $request->query('rating', 0);
         if ($starFilter >= 1 && $starFilter <= 5) {
@@ -95,28 +139,21 @@ class ReviewController extends Controller
         }
 
         // 3. Tạo đánh giá gắn với order_id cụ thể
-        $review = Review::create([
+        $reviewData = [
             'user_id'    => $user->id,
             'product_id' => $validated['product_id'],
             'order_id'   => $order->id,
             'rating'     => $validated['rating'],
             'comment'    => $validated['comment'] ?? null,
-        ]);
+        ];
+        if (Schema::hasColumn('reviews', 'status')) {
+            $reviewData['status'] = 'visible';
+        }
+
+        $review = Review::create($reviewData);
 
         // 4. Đồng bộ lại điểm sao trung bình & tổng lượt đánh giá trên sản phẩm
-        $avgRating = Review::where('product_id', $validated['product_id'])->avg('rating');
-        $totalReviews = Review::where('product_id', $validated['product_id'])->count();
-
-        $productUpdates = [];
-        if (Schema::hasColumn('products', 'rating')) {
-            $productUpdates['rating'] = round((float) $avgRating, 1);
-        }
-        if (Schema::hasColumn('products', 'reviews_count')) {
-            $productUpdates['reviews_count'] = $totalReviews;
-        }
-        if (!empty($productUpdates)) {
-            Product::where('id', $validated['product_id'])->update($productUpdates);
-        }
+        $this->syncProductRatingStats((int) $validated['product_id']);
 
         return response()->json([
             'message' => 'Đánh giá sản phẩm thành công!',

@@ -1,6 +1,5 @@
-# =========================
+
 # Laravel (Backend)
-# =========================
 /vendor
 /node_modules
 /public/build
@@ -23,9 +22,8 @@ yarn-error.log
 /.idea
 /.vscode
 
-# =========================
+
 # React (Frontend)
-# =========================
 # Nếu thư mục frontend nằm riêng, các file dưới đây sẽ tự động bỏ qua
 build/
 dist/
@@ -34,8 +32,6 @@ dist/
 .env.test.local
 .env.production.local
 
-# =========================
 # OS / Editor
-# =========================
 .DS_Store
 Thumbs.db

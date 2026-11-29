@@ -1,45 +1,40 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import axios from "axios";
 import AdminModal from "../../components/admin/AdminModal";
 import AdminConfirmModal from "../../components/admin/AdminConfirmModal";
-import SearchableSelect from "../../components/admin/SearchableSelect";
-import {
-  broadcastAppEvent,
-  subscribeAppEvent,
-} from "../../utils/realtimeChannel";
 
 const STATUS_META = {
   pending: {
     label: "Chờ xác nhận",
-    badge: "bg-amber-100 text-amber-800",
+    badge: "bg-amber-100 text-amber-800 border-amber-200",
   },
   processing: {
     label: "Chuẩn bị hàng",
-    badge: "bg-indigo-100 text-indigo-800",
+    badge: "bg-indigo-100 text-indigo-800 border-indigo-200",
   },
   shipping: {
     label: "Đang giao",
-    badge: "bg-sky-100 text-sky-800",
+    badge: "bg-sky-100 text-sky-800 border-sky-200",
   },
   delivered: {
-    label: "Đã giao",
-    badge: "bg-teal-100 text-teal-800",
+    label: "Đã giao (3 ngày đổi/hoàn)",
+    badge: "bg-teal-100 text-teal-800 border-teal-200",
   },
   completed: {
     label: "Hoàn thành",
-    badge: "bg-emerald-100 text-emerald-700",
+    badge: "bg-emerald-100 text-emerald-800 border-emerald-200",
   },
   return_requested: {
     label: "Yêu cầu hoàn đơn",
-    badge: "bg-orange-100 text-orange-800",
+    badge: "bg-orange-100 text-orange-800 border-orange-300",
   },
   returned: {
     label: "Đã hoàn đơn",
-    badge: "bg-purple-100 text-purple-800",
+    badge: "bg-purple-100 text-purple-800 border-purple-200",
   },
   cancelled: {
     label: "Đã hủy",
-    badge: "bg-rose-100 text-rose-700",
+    badge: "bg-red-100 text-red-700 border-red-200",
   },
 };
 
@@ -58,23 +53,12 @@ const EMPTY_DELIVERY_FORM = {
   delivery_note: "",
 };
 
-const formatOrderCode = (order) => {
-  if (!order) return "";
-  if (order.order_code) {
-    const normalized = String(order.order_code).trim().replace(/^#?DH/i, "MS");
-    return normalized.startsWith("#") ? normalized : `#${normalized}`;
-  }
-  return `#MS${String(order.id || 0).padStart(4, "0")}`;
-};
-
 function resolveAssetUrl(path) {
   if (!path) return null;
   const raw = String(path).trim();
   if (/^https?:\/\//i.test(raw)) return raw;
   const clean = raw.replace(/^\/+/, "");
-  if (clean.startsWith("storage/") || clean.startsWith("imgs/")) {
-    return `/${clean}`;
-  }
+  if (clean.startsWith("storage/") || clean.startsWith("imgs/")) return `/${clean}`;
   return `/storage/${clean}`;
 }
 
@@ -98,7 +82,6 @@ export default function OrderManagement() {
 
   const [currentPage, setCurrentPage] = useState(1);
   const [lastPage, setLastPage] = useState(1);
-  const isFirstMount = useRef(true);
 
   // Modal chi tiết đơn hàng & ghi chú phản hồi hoàn đơn
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -128,7 +111,7 @@ export default function OrderManagement() {
   });
   const [actionLoading, setActionLoading] = useState(false);
 
-  const getAuthConfig = useCallback(() => {
+  const getAuthConfig = () => {
     const token = localStorage.getItem("token");
     return {
       headers: {
@@ -136,159 +119,70 @@ export default function OrderManagement() {
         Accept: "application/json",
       },
     };
-  }, []);
+  };
 
-  const fetchOrders = useCallback(
-    async (
-      status = "all",
-      page = 1,
-      searchKw = "",
-      { silent = false } = {}
-    ) => {
-      if (!silent) {
-        setLoading(true);
+  const fetchOrders = async (status = "all", page = 1, searchKw = keyword) => {
+    setLoading(true);
+    try {
+      const res = await axios.get("/api/admin/orders", {
+        ...getAuthConfig(),
+        params: {
+          status: status !== "all" ? status : undefined,
+          keyword: searchKw.trim() || undefined,
+          page,
+        },
+      });
+
+      let list = [];
+      if (res.data?.data && Array.isArray(res.data.data.data)) {
+        list = res.data.data.data;
+        setCurrentPage(res.data.data.current_page || 1);
+        setLastPage(res.data.data.last_page || 1);
+      } else if (Array.isArray(res.data?.data)) {
+        list = res.data.data;
+        setCurrentPage(1);
+        setLastPage(1);
       }
-      try {
-        const res = await axios.get("/api/admin/orders", {
-          ...getAuthConfig(),
-          params: {
-            status: status !== "all" ? status : undefined,
-            keyword: searchKw.trim() || undefined,
-            page,
-          },
+      setOrders(list);
+
+      if (res.data?.counts) {
+        setCounts((prev) => ({ ...prev, ...res.data.counts }));
+      } else {
+        const computed = {
+          all: list.length,
+          pending: 0,
+          processing: 0,
+          shipping: 0,
+          completed: 0,
+          return_requested: 0,
+          returned: 0,
+          cancelled: 0,
+        };
+        list.forEach((o) => {
+          const stKey = o.status === "delivered" ? "completed" : o.status;
+          if (Object.prototype.hasOwnProperty.call(computed, stKey)) {
+            computed[stKey] += 1;
+          }
         });
-
-        let list = [];
-        if (res.data?.data && Array.isArray(res.data.data.data)) {
-          list = res.data.data.data;
-          setCurrentPage(res.data.data.current_page || 1);
-          setLastPage(res.data.data.last_page || 1);
-        } else if (Array.isArray(res.data?.data)) {
-          list = res.data.data;
-          setCurrentPage(1);
-          setLastPage(1);
-        }
-        setOrders(list);
-
-        if (res.data?.counts) {
-          setCounts((prev) => ({ ...prev, ...res.data.counts }));
-        } else {
-          const computed = {
-            all: list.length,
-            pending: 0,
-            processing: 0,
-            shipping: 0,
-            completed: 0,
-            return_requested: 0,
-            returned: 0,
-            cancelled: 0,
-          };
-          list.forEach((o) => {
-            const stKey = o.status === "delivered" ? "completed" : o.status;
-            if (Object.prototype.hasOwnProperty.call(computed, stKey)) {
-              computed[stKey] += 1;
-            }
-          });
-          setCounts(computed);
-        }
-      } catch {
-        if (!silent) {
-          setMsg({ type: "error", text: "Không thể tải danh sách đơn hàng." });
-        }
-      } finally {
-        if (!silent) {
-          setLoading(false);
-        }
+        setCounts(computed);
       }
-    },
-    [getAuthConfig]
-  );
-
-  // Tự động tải lại khi đổi bộ lọc trạng thái hoặc gõ từ khóa tìm kiếm
-  useEffect(() => {
-    if (isFirstMount.current) {
-      isFirstMount.current = false;
-      fetchOrders(statusFilter, 1, keyword);
-      return;
+    } catch {
+      setMsg({ type: "error", text: "Không thể tải danh sách đơn hàng." });
+    } finally {
+      setLoading(false);
     }
+  };
 
-    const timer = setTimeout(() => {
-      setCurrentPage(1);
-      fetchOrders(statusFilter, 1, keyword);
-    }, 280);
-
-    return () => clearTimeout(timer);
-  }, [statusFilter, keyword, fetchOrders]);
-
-  // Đồng bộ real-time khi có đơn mới hoặc thay đổi từ tab khác
   useEffect(() => {
-    const silentRefresh = () => {
-      fetchOrders(statusFilter, currentPage, keyword, { silent: true });
-    };
+    setCurrentPage(1);
+    fetchOrders(statusFilter, 1, keyword);
+  }, [statusFilter]);
 
-    const unsubscribe = subscribeAppEvent(
-      ["orders-updated", "order-created", "order-status-updated"],
-      silentRefresh
-    );
-
-    const handleVisibility = () => {
-      if (document.visibilityState === "visible") {
-        silentRefresh();
-      }
-    };
-
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => {
-      unsubscribe();
-      document.removeEventListener("visibilitychange", handleVisibility);
-    };
-  }, [statusFilter, currentPage, keyword, fetchOrders]);
-
-  const filterStatusOptions = useMemo(
-    () => [
-      {
-        value: "all",
-        label: `Tất cả trạng thái (${counts.all ?? 0})`,
-        sortKey: "0",
-      },
-      {
-        value: "pending",
-        label: `Chờ xác nhận (${counts.pending ?? 0})`,
-        sortKey: "1",
-      },
-      {
-        value: "processing",
-        label: `Chuẩn bị hàng (${counts.processing ?? 0})`,
-        sortKey: "2",
-      },
-      {
-        value: "shipping",
-        label: `Đang giao (${counts.shipping ?? 0})`,
-        sortKey: "3",
-      },
-      {
-        value: "completed",
-        label: `Hoàn thành (${counts.completed ?? 0})`,
-        sortKey: "4",
-      },
-      {
-        value: "return_requested",
-        label: `Yêu cầu hoàn đơn (${counts.return_requested ?? 0})`,
-        sortKey: "5",
-      },
-      {
-        value: "returned",
-        label: `Đã hoàn đơn (${counts.returned ?? 0})`,
-        sortKey: "6",
-      },
-      {
-        value: "cancelled",
-        label: `Đã hủy (${counts.cancelled ?? 0})`,
-        sortKey: "7",
-      },
-    ],
-    [counts]
-  );
+  const handleSearch = (e) => {
+    e.preventDefault();
+    setCurrentPage(1);
+    fetchOrders(statusFilter, 1, keyword);
+  };
 
   const handlePageChange = (newPage) => {
     if (newPage >= 1 && newPage <= lastPage) {
@@ -332,10 +226,9 @@ export default function OrderManagement() {
         type: "success",
         text:
           res.data?.message ||
-          `Đã cập nhật đơn ${formatOrderCode({ id: orderId })} sang trạng thái "${statusLabel}".`,
+          `Đã cập nhật đơn #${orderId} sang trạng thái "${statusLabel}".`,
       });
       window.dispatchEvent(new Event("order-status-updated"));
-      broadcastAppEvent("orders-updated", { orderId, status: payload.status });
       setSelectedOrder(null);
       setDeliveryModal({ open: false, order: null, targetStatus: "shipping" });
       setDeliveryForm(EMPTY_DELIVERY_FORM);
@@ -352,10 +245,17 @@ export default function OrderManagement() {
     }
   };
 
+  /**
+   * Điều phối chuyển trạng thái:
+   * - Nếu chuyển từ "Chuẩn bị hàng" (processing) sang "Đang giao" (shipping) hoặc "Hoàn thành" (completed):
+   *   Đóng modal chi tiết (nếu đang mở) và mở modal nhập thông tin vận chuyển/bàn giao trước.
+   * - Các trường hợp khác: Mở thẳng Modal thông báo xác nhận AdminConfirmModal.
+   */
   const requestChangeOrderStatus = (order, targetStatus, extraPayload = {}) => {
     if (!order || !targetStatus || targetStatus === order.status) return;
 
-    const orderCode = formatOrderCode(order);
+    const orderCode =
+      order.order_code || `#DH${String(order.id).padStart(4, "0")}`;
     const currentLabel = STATUS_META[order.status]?.label || order.status;
     const targetLabel = STATUS_META[targetStatus]?.label || targetStatus;
 
@@ -419,6 +319,9 @@ export default function OrderManagement() {
     });
   };
 
+  /**
+   * Xử lý sau khi nhập đầy đủ thông tin bàn giao/giao hàng -> Gọi Modal thông báo xác nhận
+   */
   const handleDeliveryFormSubmit = (e) => {
     e.preventDefault();
     const { order, targetStatus } = deliveryModal;
@@ -434,7 +337,8 @@ export default function OrderManagement() {
     }
 
     setDeliveryError("");
-    const orderCode = formatOrderCode(order);
+    const orderCode =
+      order.order_code || `#DH${String(order.id).padStart(4, "0")}`;
     const targetLabel = STATUS_META[targetStatus]?.label || targetStatus;
 
     const payload = {
@@ -529,9 +433,6 @@ export default function OrderManagement() {
     selectedOrder?.orderDetails ||
     [];
 
-  const inputClass =
-    "w-full px-3.5 py-2 text-sm bg-[#FAF8F5] border border-stone-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#9A5B13]";
-
   return (
     <div className="space-y-4">
       {msg.text && (
@@ -549,7 +450,7 @@ export default function OrderManagement() {
       {counts.pending > 0 && (
         <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 text-amber-900">
-            <span className="text-lg">🔔</span>
+            <span className="text-xl">🔔</span>
             <p className="font-medium text-xs sm:text-sm">
               Hiện có{" "}
               <strong className="text-base text-[#9A5B13]">
@@ -561,7 +462,7 @@ export default function OrderManagement() {
           <button
             type="button"
             onClick={() => setStatusFilter("pending")}
-            className="px-4 py-2 bg-[#141414] text-white rounded-xl text-xs font-bold uppercase tracking-wider hover:bg-stone-800 transition cursor-pointer shrink-0"
+            className="px-4 py-2 bg-[#141414] text-white rounded-xl text-xs font-bold uppercase tracking-wider hover:bg-stone-800 transition cursor-pointer"
           >
             Xem đơn chờ duyệt
           </button>
@@ -571,7 +472,7 @@ export default function OrderManagement() {
       {counts.return_requested > 0 && (
         <div className="p-4 rounded-2xl bg-orange-50 border border-orange-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 text-orange-900">
-            <span className="text-lg">📦</span>
+            <span className="text-xl">📦</span>
             <p className="font-medium text-xs sm:text-sm">
               Hiện có{" "}
               <strong className="text-base text-orange-700">
@@ -583,7 +484,7 @@ export default function OrderManagement() {
           <button
             type="button"
             onClick={() => setStatusFilter("return_requested")}
-            className="px-4 py-2 bg-[#141414] text-white rounded-xl text-xs font-bold uppercase tracking-wider hover:bg-stone-800 transition cursor-pointer shrink-0"
+            className="px-4 py-2 bg-orange-600 text-white rounded-xl text-xs font-bold uppercase tracking-wider hover:bg-orange-700 transition cursor-pointer"
           >
             Xem yêu cầu hoàn đơn
           </button>
@@ -591,167 +492,203 @@ export default function OrderManagement() {
       )}
 
       <div className="bg-white border border-stone-200 rounded-2xl shadow-sm overflow-hidden">
-        {/* Header & Thanh tìm kiếm/lọc chuẩn hóa theo BannerManagement */}
-        <div className="p-4 sm:p-6 border-b border-stone-200 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="font-serif text-lg sm:text-xl font-bold text-[#1A1A1A]">
-                Danh Sách Đơn Hàng
-              </h2>
-              <p className="text-xs text-stone-500 mt-0.5">
-                Xác nhận đơn, chuẩn bị hàng, bàn giao vận chuyển và xử lý hoàn
-                trả
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => fetchOrders(statusFilter, currentPage, keyword)}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#141414] hover:bg-stone-800 text-white text-xs font-bold uppercase tracking-wider transition cursor-pointer shadow-xs shrink-0"
-            >
-              <span>↻</span>
-              <span>Làm mới danh sách</span>
-            </button>
+        {/* Header đồng bộ */}
+        <div className="p-4 sm:p-6 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-serif text-lg sm:text-xl font-bold text-[#1A1A1A]">
+              Quản Lý Đơn Hàng
+            </h2>
+            <p className="text-xs text-stone-500 mt-0.5">
+              Xác nhận đơn, chuẩn bị ấn phẩm, bàn giao vận chuyển và cập nhật
+              trạng thái hoàn thành
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-8">
-              <input
-                type="text"
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="Tìm kiếm đơn hàng theo mã đơn (#MS...), tên người nhận hoặc số điện thoại..."
-                className={inputClass}
-              />
-            </div>
-            <div className="sm:col-span-4">
-              <SearchableSelect
-                options={filterStatusOptions}
-                value={statusFilter}
-                onChange={(val) => setStatusFilter(val || "all")}
-                placeholder="Lọc theo trạng thái"
-                searchPlaceholder="Gõ trạng thái đơn hàng..."
-                sortOrder="09"
-              />
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => fetchOrders(statusFilter, currentPage, keyword)}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#FAF8F5] hover:bg-stone-100 border border-stone-200 text-stone-800 text-xs font-bold uppercase tracking-wider transition cursor-pointer shrink-0"
+          >
+            <span>Làm mới danh sách</span>
+          </button>
         </div>
 
-        {/* Bảng dữ liệu chuẩn đồng bộ */}
+        {/* Các ô lọc trạng thái kèm số lượng đơn hàng */}
+        <div className="p-4 bg-[#FAF8F5]/70 border-b border-stone-200 space-y-3">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+            {[
+              { key: "all", label: "Tất cả" },
+              { key: "pending", label: "Chờ xác nhận" },
+              { key: "processing", label: "Chuẩn bị hàng" },
+              { key: "shipping", label: "Đang giao" },
+              { key: "completed", label: "Hoàn thành" },
+              { key: "return_requested", label: "Yêu cầu hoàn đơn" },
+              { key: "returned", label: "Đã hoàn đơn" },
+              { key: "cancelled", label: "Đã hủy" },
+            ].map((tab) => {
+              const isActive = statusFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.key)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap transition cursor-pointer shrink-0 ${
+                    isActive
+                      ? "bg-[#141414] text-white border-[#141414]"
+                      : "bg-white text-stone-600 border-stone-200 hover:border-stone-300"
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[11px] font-bold ${
+                      isActive
+                        ? "bg-[#9A5B13] text-white"
+                        : "bg-stone-100 text-stone-700"
+                    }`}
+                  >
+                    {counts[tab.key] ?? 0}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <form
+            onSubmit={handleSearch}
+            className="flex flex-col sm:flex-row gap-2"
+          >
+            <input
+              type="text"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="Tìm theo mã đơn, tên người nhận hoặc số điện thoại..."
+              className="flex-1 px-3.5 py-2 text-sm bg-white border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#9A5B13]"
+            />
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-[#141414] hover:bg-stone-800 text-white text-xs font-semibold transition cursor-pointer"
+            >
+              Tìm đơn
+            </button>
+          </form>
+        </div>
+
+        {/* Bảng dữ liệu */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-left text-sm border-collapse">
             <thead>
-              <tr className="bg-stone-50 border-b border-stone-200 text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                <th className="py-3.5 px-4 whitespace-nowrap">Mã đơn / Ngày</th>
-                <th className="py-3.5 px-4 whitespace-nowrap">Khách hàng</th>
-                <th className="py-3.5 px-4 whitespace-nowrap">Vận chuyển</th>
-                <th className="py-3.5 px-4 text-right whitespace-nowrap">
-                  Tổng tiền
-                </th>
-                <th className="py-3.5 px-4 text-center whitespace-nowrap">
-                  Trạng thái
-                </th>
-                <th className="py-3.5 px-4 text-center whitespace-nowrap">
-                  Thao tác
-                </th>
+              <tr className="bg-stone-50 text-[11px] font-bold uppercase tracking-wider text-stone-500 border-b border-stone-200">
+                <th className="py-3.5 px-4">Mã Đơn</th>
+                <th className="py-3.5 px-4">Khách hàng</th>
+                <th className="py-3.5 px-4">Vận chuyển</th>
+                <th className="py-3.5 px-4">Ngày đặt</th>
+                <th className="py-3.5 px-4 text-right">Tổng thanh toán</th>
+                <th className="py-3.5 px-4 text-center">Trạng thái</th>
+                <th className="py-3.5 px-4 text-center">Thao tác</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-100 text-sm">
+            <tbody className="divide-y divide-stone-100">
               {loading ? (
                 <tr>
-                  <td colSpan="6" className="py-10 text-center text-stone-400">
-                    Đang tải danh sách đơn hàng...
+                  <td colSpan="7" className="text-center py-10 text-stone-400">
+                    Đang tải dữ liệu...
                   </td>
                 </tr>
               ) : orders.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="py-10 text-center text-stone-400">
-                    Chưa có đơn hàng nào phù hợp.
+                  <td colSpan="7" className="text-center py-10 text-stone-400">
+                    Không có đơn hàng nào.
                   </td>
                 </tr>
               ) : (
                 orders.map((order) => {
                   const meta = STATUS_META[order.status] || {
                     label: order.status,
-                    badge: "bg-stone-100 text-stone-600",
+                    badge: "bg-stone-100 text-stone-700 border-stone-200",
                   };
 
                   return (
                     <tr
                       key={order.id}
-                      onClick={() => handleOpenDetailModal(order)}
-                      className="hover:bg-stone-50/70 transition cursor-pointer"
+                      className="hover:bg-stone-50/70 transition"
                     >
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="font-bold text-[#1A1A1A]">
-                          {formatOrderCode(order)}
-                        </div>
-                        <div className="text-[11px] text-stone-400 mt-0.5">
-                          {new Date(order.created_at).toLocaleDateString("vi-VN")}
-                        </div>
+                      <td className="py-3.5 px-4 font-bold text-[#1A1A1A] whitespace-nowrap">
+                        {order.order_code ||
+                          `#DH${String(order.id).padStart(4, "0")}`}
                       </td>
-
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="font-semibold text-[#1A1A1A]">
+                        <div className="font-semibold text-stone-800">
                           {order.receiver_name ||
                             order.user?.username ||
                             "Khách hàng"}
                         </div>
-                        <div className="text-xs text-stone-500 mt-0.5">
+                        <div className="text-xs text-stone-500">
                           {order.phone || order.shipping_phone || "—"}
                         </div>
                       </td>
-
-                      <td className="py-3.5 px-4 max-w-[185px]">
+                      <td className="py-3.5 px-4 whitespace-nowrap">
                         {order.tracking_code ? (
                           <div>
-                            <span className="inline-block px-2 py-0.5 rounded-md bg-stone-100 border border-stone-200/80 font-mono text-[11px] font-semibold text-stone-700">
+                            <span className="inline-block px-2 py-0.5 rounded bg-stone-100 font-mono text-[11px] font-bold text-stone-800">
                               {order.tracking_code}
                             </span>
-                            <div
-                              className="text-[11px] text-stone-500 mt-0.5 truncate"
-                              title={order.shipping_provider}
-                            >
+                            <div className="text-[11px] text-stone-500 mt-0.5">
                               {order.shipping_provider || "Đơn vị vận chuyển"}
                             </div>
                           </div>
                         ) : (
-                          <span className="text-xs text-stone-400 whitespace-nowrap">
+                          <span className="text-xs text-stone-400 italic">
                             Chưa bàn giao
                           </span>
                         )}
                       </td>
-
-                      <td className="py-3.5 px-4 text-right font-bold text-[#9A5B13] whitespace-nowrap tabular-nums">
+                      <td className="py-3.5 px-4 text-xs text-stone-600 whitespace-nowrap">
+                        {new Date(order.created_at).toLocaleDateString("vi-VN")}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-bold text-[#9A5B13] whitespace-nowrap">
                         {Number(order.total_amount || 0).toLocaleString(
                           "vi-VN"
                         )}{" "}
                         ₫
                       </td>
-
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
                         <span
-                          className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold ${meta.badge}`}
+                          className={`inline-block px-2.5 py-1 rounded-full border text-xs font-semibold ${meta.badge}`}
                         >
                           {meta.label}
                         </span>
                       </td>
+                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                        <div className="inline-flex items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDetailModal(order)}
+                            className="px-3 py-1.5 rounded-xl bg-[#FAF6F0] hover:bg-[#F5EDE2] border border-[#E5D5BE] text-[#9A5B13] text-xs font-bold transition cursor-pointer"
+                          >
+                            Chi tiết / Sửa
+                          </button>
 
-                      <td
-                        onClick={(e) => e.stopPropagation()}
-                        className="py-3.5 px-4 text-center whitespace-nowrap"
-                      >
-                        <div className="inline-flex items-center justify-center gap-1.5">
                           {order.status === "pending" && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                requestChangeOrderStatus(order, "processing")
-                              }
-                              className="px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] hover:bg-[#F5EDE2] border border-[#E5D5BE] text-[#9A5B13] text-xs font-semibold transition cursor-pointer"
-                            >
-                              Xác nhận
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  requestChangeOrderStatus(order, "processing")
+                                }
+                                className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-bold transition cursor-pointer"
+                              >
+                                Chuẩn bị hàng
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  requestChangeOrderStatus(order, "cancelled")
+                                }
+                                className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-bold transition cursor-pointer"
+                              >
+                                Hủy đơn
+                              </button>
+                            </>
                           )}
 
                           {order.status === "processing" && (
@@ -760,9 +697,9 @@ export default function OrderManagement() {
                               onClick={() =>
                                 requestChangeOrderStatus(order, "shipping")
                               }
-                              className="px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] hover:bg-[#F5EDE2] border border-[#E5D5BE] text-[#9A5B13] text-xs font-semibold transition cursor-pointer"
+                              className="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-xs font-bold transition cursor-pointer"
                             >
-                              Bàn giao
+                              Bàn giao vận chuyển
                             </button>
                           )}
 
@@ -772,9 +709,9 @@ export default function OrderManagement() {
                               onClick={() =>
                                 requestChangeOrderStatus(order, "completed")
                               }
-                              className="px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] hover:bg-[#F5EDE2] border border-[#E5D5BE] text-[#9A5B13] text-xs font-semibold transition cursor-pointer"
+                              className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold transition cursor-pointer"
                             >
-                              Đã giao
+                              Xác nhận đã giao
                             </button>
                           )}
 
@@ -784,10 +721,10 @@ export default function OrderManagement() {
                               onClick={() =>
                                 requestChangeOrderStatus(order, "completed")
                               }
+                              className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold transition cursor-pointer"
                               title="Chốt hoàn thành ngay mà không cần đợi hết 3 ngày"
-                              className="px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] hover:bg-[#F5EDE2] border border-[#E5D5BE] text-[#9A5B13] text-xs font-semibold transition cursor-pointer"
                             >
-                              Hoàn thành
+                              Chốt hoàn thành
                             </button>
                           )}
 
@@ -795,29 +732,9 @@ export default function OrderManagement() {
                             <button
                               type="button"
                               onClick={() => handleOpenDetailModal(order)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] hover:bg-[#F5EDE2] border border-[#E5D5BE] text-[#9A5B13] text-xs font-semibold transition cursor-pointer"
+                              className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-300 text-orange-800 text-xs font-bold transition cursor-pointer"
                             >
-                              Duyệt hoàn
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => handleOpenDetailModal(order)}
-                            className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 border border-stone-200/80 text-stone-700 text-xs font-semibold transition cursor-pointer"
-                          >
-                            Chi tiết
-                          </button>
-
-                          {order.status === "pending" && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                requestChangeOrderStatus(order, "cancelled")
-                              }
-                              className="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-semibold transition cursor-pointer"
-                            >
-                              Hủy
+                              Duyệt hoàn đơn
                             </button>
                           )}
                         </div>
@@ -856,11 +773,11 @@ export default function OrderManagement() {
         </div>
       </div>
 
-      {/* MODAL 1: NHẬP THÔNG TIN BÀN GIAO / VẬN CHUYỂN */}
+      {/* MODAL 1: NHẬP THÔNG TIN BÀN GIAO / VẬN CHUYỂN (KHI CHUYỂN TỪ CHUẨN BỊ -> ĐANG GIAO / HOÀN THÀNH) */}
       <AdminModal
         open={deliveryModal.open}
         onClose={requestCancelDeliveryModal}
-        subtitle={`Đơn hàng ${formatOrderCode(deliveryModal.order)}`}
+        subtitle={`Đơn hàng #${deliveryModal.order?.id ?? ""}`}
         title={`Nhập Thông Tin Bàn Giao (${
           STATUS_META[deliveryModal.targetStatus]?.label || "Giao hàng"
         })`}
@@ -988,7 +905,7 @@ export default function OrderManagement() {
       <AdminModal
         open={Boolean(selectedOrder)}
         onClose={requestCloseDetailModal}
-        subtitle={`Đơn hàng ${formatOrderCode(selectedOrder)}`}
+        subtitle={`Đơn hàng #${selectedOrder?.id ?? ""}`}
         title="Chi Tiết & Cập Nhật Đơn Hàng"
         maxWidth="max-w-xl"
         footer={
@@ -1064,6 +981,7 @@ export default function OrderManagement() {
               </div>
             </div>
 
+            {/* KHỐI XỬ LÝ YÊU CẦU HOÀN ĐƠN / ĐỔI TRẢ TỪ KHÁCH HÀNG */}
             {selectedOrder.status === "return_requested" && (
               <div className="p-4 rounded-xl bg-orange-50 border border-orange-300 space-y-3">
                 <div className="flex items-center justify-between">

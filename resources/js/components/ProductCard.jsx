@@ -35,12 +35,19 @@ function ProductCard({ book, onAddToCart }) {
   const categoryName =
     typeof book.category === "object" ? book.category?.name : book.category;
 
-  const basePrice = Number(book.price || 0);
+  const rawOriginal = Number(
+    book.original_price ?? book.old_price ?? book.list_price ?? 0
+  );
+  const rawPrice = Number(book.price || 0);
   const discountPercent = Math.min(Math.max(Number(book.discount || 0), 0), 100);
-  const finalPrice =
-    discountPercent > 0
-      ? Math.round(basePrice * (1 - discountPercent / 100))
-      : basePrice;
+  const isAlreadyDiscounted = rawOriginal > 0 && rawPrice < rawOriginal;
+
+  const basePrice = isAlreadyDiscounted ? rawOriginal : rawPrice;
+  const finalPrice = isAlreadyDiscounted
+    ? rawPrice
+    : discountPercent > 0
+    ? Math.round(rawPrice * (1 - discountPercent / 100))
+    : rawPrice;
 
   const stock = Number(book.stock ?? 0);
   const isOutOfStock = stock <= 0;
