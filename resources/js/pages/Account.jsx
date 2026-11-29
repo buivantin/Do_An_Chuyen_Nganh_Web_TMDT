@@ -8,18 +8,136 @@ import {
   parseAddressParts,
 } from "../components/VietnamAddressSelector";
 
-const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+// ============================================================================
+// CẤU HÌNH TRANG TÀI KHOẢN (ACCOUNT PAGE CONFIG)
+// ============================================================================
+const ACCOUNT_API_ENDPOINTS = {
+  orders: "/api/orders",
+  orderReturn: (orderId) => `/api/orders/${orderId}/return`,
+  orderCancel: (orderId) => `/api/orders/${orderId}/cancel`,
+  profile: "/api/profile",
+  changePassword: "/api/profile/change-password",
+  avatar: "/api/profile/avatar",
+  cartAdd: "/api/cart/add",
+  reviews: "/api/reviews",
+};
+
+const ACCOUNT_ROUTES = {
+  login: "/login",
+  cart: "/cart",
+  supportZalo: "https://zalo.me",
+};
+
+const ACCOUNT_STORAGE_KEYS = {
+  token: "token",
+};
+
+const ACCOUNT_CONFIG = {
+  returnWindowDays: 3, // Số ngày hỗ trợ hoàn đơn / đổi trả sau khi giao
+  threeDaysMs: 3 * 24 * 60 * 60 * 1000,
+  defaultTab: "profile",
+  defaultOrderFilter: "all",
+  defaultProvinceCode: "79", // Mặc định TP. Hồ Chí Minh
+  minReturnReasonLength: 10,
+  maxReturnImages: 4,
+  defaultReviewRating: 5,
+  currencyLocale: "vi-VN",
+};
+
+const ORDER_CODE_CONFIG = {
+  prefix: "MS",
+  padLength: 4,
+};
+
+const ORDER_STATUS_UI = {
+  pending: {
+    label: "Chờ xác nhận",
+    badge: "bg-amber-50 text-amber-800 border-amber-200",
+  },
+  processing: {
+    label: "Đang xử lý",
+    badge: "bg-indigo-50 text-indigo-800 border-indigo-200",
+  },
+  shipping: {
+    label: "Đang giao",
+    badge: "bg-sky-50 text-sky-800 border-sky-200",
+  },
+  delivered: {
+    label: "Đã giao (Trong 3 ngày hỗ trợ đổi/hoàn)",
+    badge: "bg-teal-50 text-teal-800 border-teal-300",
+  },
+  completed: {
+    label: "Hoàn thành",
+    badge: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  },
+  return_requested: {
+    label: "Yêu cầu hoàn đơn",
+    badge: "bg-orange-50 text-orange-800 border-orange-300",
+  },
+  returned: {
+    label: "Đã hoàn đơn",
+    badge: "bg-purple-50 text-purple-800 border-purple-200",
+  },
+  cancelled: {
+    label: "Đã hủy",
+    badge: "bg-red-50 text-red-700 border-red-200",
+  },
+};
+
+const PAYMENT_METHOD_LABELS = {
+  banking: "Chuyển khoản ngân hàng",
+  momo: "Ví MoMo",
+  vnpay: "VNPay",
+  cod: "Thanh toán khi nhận hàng (COD)",
+};
+
+const CANCEL_ORDER_MODAL_CONFIG = {
+  variant: "danger",
+  title: "Xác nhận hủy đơn hàng",
+  message:
+    "Bạn có chắc chắn muốn hủy đơn hàng này không? Thao tác này không thể hoàn tác.",
+  confirmText: "Xác nhận hủy đơn",
+  cancelText: "Giữ lại đơn",
+};
+
+const ACCOUNT_MESSAGES = {
+  loadOrdersError: "Không thể tải danh sách đơn hàng.",
+  missingUsernameError: "Vui lòng nhập họ và tên.",
+  updateProfileSuccess: "Đã cập nhật thông tin tài khoản!",
+  updateProfileError: "Cập nhật thông tin thất bại.",
+  samePasswordError: "Mật khẩu mới không được trùng với mật khẩu hiện tại.",
+  passwordMismatchError: "Xác nhận mật khẩu mới không khớp.",
+  changePasswordSuccess: "Đổi mật khẩu thành công!",
+  changePasswordError: "Đổi mật khẩu thất bại.",
+  cancelOrderSuccess: "Đã hủy đơn hàng thành công.",
+  cancelOrderError: "Không thể hủy đơn hàng này.",
+  reorderError: "Không thể thêm lại sản phẩm vào giỏ.",
+  submitReviewSuccess: "Cảm ơn bạn đã gửi đánh giá ấn phẩm!",
+  submitReviewError: "Không thể gửi đánh giá lúc này.",
+  updateAvatarSuccess: "Đã cập nhật ảnh đại diện!",
+  updateAvatarError: "Cập nhật ảnh đại diện thất bại.",
+  selectExchangeBookError:
+    "Vui lòng tích chọn ít nhất 1 cuốn sách trong hóa đơn mà bạn muốn đổi mới.",
+  shortReturnReasonError: `Vui lòng nhập lý do hoàn đơn / tình trạng sách tối thiểu ${ACCOUNT_CONFIG.minReturnReasonLength} ký tự.`,
+  submitReturnSuccess:
+    "Đã gửi yêu cầu hoàn đơn thành công! Cửa hàng sẽ liên hệ với bạn.",
+  submitReturnError: "Không thể gửi yêu cầu hoàn đơn. Vui lòng thử lại.",
+};
+// ============================================================================
 
 function formatOrderCode(raw) {
   if (!raw) return "";
   if (typeof raw === "object" && raw.order_code) {
     const normalized = String(raw.order_code)
       .trim()
-      .replace(/^#?DH/i, "MS");
+      .replace(/^#?DH/i, ORDER_CODE_CONFIG.prefix);
     return normalized.startsWith("#") ? normalized : `#${normalized}`;
   }
   const id = typeof raw === "object" ? raw.id : raw;
-  return `#MS${String(id || 0).padStart(4, "0")}`;
+  return `#${ORDER_CODE_CONFIG.prefix}${String(id || 0).padStart(
+    ORDER_CODE_CONFIG.padLength,
+    "0"
+  )}`;
 }
 
 function resolveAssetUrl(path) {
@@ -51,7 +169,9 @@ function normalizeOrder(raw) {
   const elapsedMs = deliveredMs ? Date.now() - deliveredMs : 0;
 
   const isAutoCompleted =
-    rawStatus === "delivered" && deliveredMs && elapsedMs >= THREE_DAYS_MS;
+    rawStatus === "delivered" &&
+    deliveredMs &&
+    elapsedMs >= ACCOUNT_CONFIG.threeDaysMs;
 
   let statusKey = rawStatus;
   if (rawStatus === "delivered") {
@@ -64,16 +184,16 @@ function normalizeOrder(raw) {
   const canReturn =
     (rawStatus === "delivered" || rawStatus === "completed") &&
     deliveredMs &&
-    elapsedMs < THREE_DAYS_MS;
+    elapsedMs < ACCOUNT_CONFIG.threeDaysMs;
 
   const returnExpired =
     (rawStatus === "delivered" || rawStatus === "completed") &&
     deliveredMs &&
-    elapsedMs >= THREE_DAYS_MS;
+    elapsedMs >= ACCOUNT_CONFIG.threeDaysMs;
 
   let returnRemainingText = "";
   if (canReturn) {
-    const remainMs = Math.max(0, THREE_DAYS_MS - elapsedMs);
+    const remainMs = Math.max(0, ACCOUNT_CONFIG.threeDaysMs - elapsedMs);
     const remainDays = Math.floor(remainMs / (24 * 60 * 60 * 1000));
     const remainHours = Math.floor(
       (remainMs % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000)
@@ -84,44 +204,9 @@ function normalizeOrder(raw) {
         : `Còn ${Math.max(1, remainHours)} giờ`;
   }
 
-  const STATUS_UI = {
-    pending: {
-      label: "Chờ xác nhận",
-      badge: "bg-amber-50 text-amber-800 border-amber-200",
-    },
-    processing: {
-      label: "Đang xử lý",
-      badge: "bg-indigo-50 text-indigo-800 border-indigo-200",
-    },
-    shipping: {
-      label: "Đang giao",
-      badge: "bg-sky-50 text-sky-800 border-sky-200",
-    },
-    delivered: {
-      label: "Đã giao (Trong 3 ngày hỗ trợ đổi/hoàn)",
-      badge: "bg-teal-50 text-teal-800 border-teal-300",
-    },
-    completed: {
-      label: "Hoàn thành",
-      badge: "bg-emerald-50 text-emerald-800 border-emerald-200",
-    },
-    return_requested: {
-      label: "Yêu cầu hoàn đơn",
-      badge: "bg-orange-50 text-orange-800 border-orange-300",
-    },
-    returned: {
-      label: "Đã hoàn đơn",
-      badge: "bg-purple-50 text-purple-800 border-purple-200",
-    },
-    cancelled: {
-      label: "Đã hủy",
-      badge: "bg-red-50 text-red-700 border-red-200",
-    },
-  };
-
   const uiMeta = isDeliveredWaiting
-    ? STATUS_UI.delivered
-    : STATUS_UI[statusKey] || STATUS_UI.pending;
+    ? ORDER_STATUS_UI.delivered
+    : ORDER_STATUS_UI[statusKey] || ORDER_STATUS_UI.pending;
 
   const rawItems = raw.items || raw.order_items || raw.orderDetails || [];
   const items = (Array.isArray(rawItems) ? rawItems : []).map((it, idx) => {
@@ -162,7 +247,7 @@ function normalizeOrder(raw) {
     returnRemainingText,
     canReorder: ["completed", "cancelled", "returned"].includes(statusKey),
     createdAtLabel: raw.created_at
-      ? new Date(raw.created_at).toLocaleString("vi-VN", {
+      ? new Date(raw.created_at).toLocaleString(ACCOUNT_CONFIG.currencyLocale, {
           hour: "2-digit",
           minute: "2-digit",
           day: "2-digit",
@@ -173,8 +258,8 @@ function normalizeOrder(raw) {
     completedAtLabel:
       raw.completed_at || isAutoCompleted
         ? new Date(
-            raw.completed_at || deliveredMs + THREE_DAYS_MS
-          ).toLocaleDateString("vi-VN")
+            raw.completed_at || deliveredMs + ACCOUNT_CONFIG.threeDaysMs
+          ).toLocaleDateString(ACCOUNT_CONFIG.currencyLocale)
         : "",
     totalAmount: Number(raw.total_amount || 0),
     discountAmount: Number(raw.discount_amount || 0),
@@ -184,18 +269,14 @@ function normalizeOrder(raw) {
     shippingProvider: raw.shipping_provider || "",
     trackingCode: raw.tracking_code || "",
     paymentLabel:
-      raw.payment_method === "banking"
-        ? "Chuyển khoản ngân hàng"
-        : raw.payment_method === "momo"
-        ? "Ví MoMo"
-        : raw.payment_method === "vnpay"
-        ? "VNPay"
-        : "Thanh toán khi nhận hàng (COD)",
+      PAYMENT_METHOD_LABELS[raw.payment_method] || PAYMENT_METHOD_LABELS.cod,
     note: raw.note || "",
     returnType: raw.return_type || "refund",
     returnReason: raw.return_reason || "",
     returnRequestedAtLabel: raw.return_requested_at
-      ? new Date(raw.return_requested_at).toLocaleString("vi-VN")
+      ? new Date(raw.return_requested_at).toLocaleString(
+          ACCOUNT_CONFIG.currencyLocale
+        )
       : "",
     returnImages,
     adminReturnNote: raw.admin_return_note || "",
@@ -211,7 +292,7 @@ export default function Account() {
   const fileInputRef = useRef(null);
   const initializedFormRef = useRef(false);
   const urlParams = new URLSearchParams(window.location.search);
-  const initialTab = urlParams.get("tab") || "profile";
+  const initialTab = urlParams.get("tab") || ACCOUNT_CONFIG.defaultTab;
 
   const [activeTab, setActiveTab] = useState(initialTab);
   const [saving, setSaving] = useState(false);
@@ -220,7 +301,9 @@ export default function Account() {
   // Profile & Address
   const [profileForm, setProfileForm] = useState({ username: "", phone: "" });
   const [isEditingAddress, setIsEditingAddress] = useState(false);
-  const [provinceCode, setProvinceCode] = useState("79");
+  const [provinceCode, setProvinceCode] = useState(
+    ACCOUNT_CONFIG.defaultProvinceCode
+  );
   const [districtCode, setDistrictCode] = useState("");
   const [wardName, setWardName] = useState("");
   const [streetAddress, setStreetAddress] = useState("");
@@ -236,7 +319,9 @@ export default function Account() {
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState("");
-  const [orderStatusFilter, setOrderStatusFilter] = useState("all");
+  const [orderStatusFilter, setOrderStatusFilter] = useState(
+    ACCOUNT_CONFIG.defaultOrderFilter
+  );
   const [expandedOrderId, setExpandedOrderId] = useState(null);
   const [detailLoadingId] = useState(null);
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
@@ -259,14 +344,16 @@ export default function Account() {
 
   // Review Modal
   const [reviewTarget, setReviewTarget] = useState(null);
-  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewRating, setReviewRating] = useState(
+    ACCOUNT_CONFIG.defaultReviewRating
+  );
   const [hoverRating, setHoverRating] = useState(0);
   const [reviewComment, setReviewComment] = useState("");
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [reviewError, setReviewError] = useState("");
 
   const getHeaders = () => {
-    const token = localStorage.getItem("token");
+    const token = localStorage.getItem(ACCOUNT_STORAGE_KEYS.token);
     return {
       Authorization: `Bearer ${token}`,
       Accept: "application/json",
@@ -277,7 +364,9 @@ export default function Account() {
     setOrdersLoading(true);
     setOrdersError("");
     try {
-      const res = await axios.get("/api/orders", { headers: getHeaders() });
+      const res = await axios.get(ACCOUNT_API_ENDPOINTS.orders, {
+        headers: getHeaders(),
+      });
       const rawList = res.data?.data ?? res.data?.orders ?? res.data ?? [];
       const normalized = (Array.isArray(rawList) ? rawList : []).map(
         normalizeOrder
@@ -285,7 +374,7 @@ export default function Account() {
       setOrders(normalized);
     } catch (err) {
       setOrdersError(
-        err.response?.data?.message || "Không thể tải danh sách đơn hàng."
+        err.response?.data?.message || ACCOUNT_MESSAGES.loadOrdersError
       );
     } finally {
       setOrdersLoading(false);
@@ -294,9 +383,9 @@ export default function Account() {
 
   // Kiểm tra đăng nhập & tải đơn hàng
   useEffect(() => {
-    const token = localStorage.getItem("token");
+    const token = localStorage.getItem(ACCOUNT_STORAGE_KEYS.token);
     if (!token) {
-      window.location.href = "/login";
+      window.location.href = ACCOUNT_ROUTES.login;
       return;
     }
     fetchOrders();
@@ -339,7 +428,7 @@ export default function Account() {
   }, [orders]);
 
   const filteredOrders = useMemo(() => {
-    if (orderStatusFilter === "all") return orders;
+    if (orderStatusFilter === ACCOUNT_CONFIG.defaultOrderFilter) return orders;
     return orders.filter((o) => o.statusKey === orderStatusFilter);
   }, [orders, orderStatusFilter]);
 
@@ -419,17 +508,13 @@ export default function Account() {
         .filter(Boolean);
 
       if (selectedExchangeBooks.length === 0) {
-        setReturnError(
-          "Vui lòng tích chọn ít nhất 1 cuốn sách trong hóa đơn mà bạn muốn đổi mới."
-        );
+        setReturnError(ACCOUNT_MESSAGES.selectExchangeBookError);
         return;
       }
     }
 
-    if (returnReason.trim().length < 10) {
-      setReturnError(
-        "Vui lòng nhập lý do hoàn đơn / tình trạng sách tối thiểu 10 ký tự."
-      );
+    if (returnReason.trim().length < ACCOUNT_CONFIG.minReturnReasonLength) {
+      setReturnError(ACCOUNT_MESSAGES.shortReturnReasonError);
       return;
     }
 
@@ -451,7 +536,7 @@ export default function Account() {
       });
 
       const res = await axios.post(
-        `/api/orders/${returnModalOrder.id}/return`,
+        ACCOUNT_API_ENDPOINTS.orderReturn(returnModalOrder.id),
         formData,
         {
           headers: {
@@ -463,9 +548,7 @@ export default function Account() {
 
       setMsg({
         type: "success",
-        text:
-          res.data?.message ||
-          "Đã gửi yêu cầu hoàn đơn thành công! Cửa hàng sẽ liên hệ với bạn.",
+        text: res.data?.message || ACCOUNT_MESSAGES.submitReturnSuccess,
       });
       setReturnModalOrder(null);
       setReturnFiles([]);
@@ -474,8 +557,7 @@ export default function Account() {
       setOrderStatusFilter("return_requested");
     } catch (err) {
       setReturnError(
-        err.response?.data?.message ||
-          "Không thể gửi yêu cầu hoàn đơn. Vui lòng thử lại."
+        err.response?.data?.message || ACCOUNT_MESSAGES.submitReturnError
       );
     } finally {
       setReturnSubmitting(false);
@@ -487,7 +569,7 @@ export default function Account() {
     e.preventDefault();
     setMsg({ type: "", text: "" });
     if (!profileForm.username.trim()) {
-      setMsg({ type: "error", text: "Vui lòng nhập họ và tên." });
+      setMsg({ type: "error", text: ACCOUNT_MESSAGES.missingUsernameError });
       return;
     }
     setConfirmAction("profile");
@@ -508,7 +590,7 @@ export default function Account() {
         : user.address || "";
 
       await axios.put(
-        "/api/profile",
+        ACCOUNT_API_ENDPOINTS.profile,
         {
           username: profileForm.username.trim(),
           name: profileForm.username.trim(),
@@ -520,11 +602,12 @@ export default function Account() {
 
       await refreshUser();
       setIsEditingAddress(false);
-      setMsg({ type: "success", text: "Đã cập nhật thông tin tài khoản!" });
+      setMsg({ type: "success", text: ACCOUNT_MESSAGES.updateProfileSuccess });
     } catch (err) {
       setMsg({
         type: "error",
-        text: err.response?.data?.message || "Cập nhật thông tin thất bại.",
+        text:
+          err.response?.data?.message || ACCOUNT_MESSAGES.updateProfileError,
       });
     } finally {
       setSaving(false);
@@ -540,7 +623,7 @@ export default function Account() {
     if (passwordForm.new_password === passwordForm.old_password) {
       setMsg({
         type: "error",
-        text: "Mật khẩu mới không được trùng với mật khẩu hiện tại.",
+        text: ACCOUNT_MESSAGES.samePasswordError,
       });
       return;
     }
@@ -548,7 +631,7 @@ export default function Account() {
     if (passwordForm.new_password !== passwordForm.new_password_confirmation) {
       setMsg({
         type: "error",
-        text: "Xác nhận mật khẩu mới không khớp.",
+        text: ACCOUNT_MESSAGES.passwordMismatchError,
       });
       return;
     }
@@ -561,7 +644,7 @@ export default function Account() {
     setSaving(true);
     setMsg({ type: "", text: "" });
     try {
-      await axios.put("/api/profile/change-password", passwordForm, {
+      await axios.put(ACCOUNT_API_ENDPOINTS.changePassword, passwordForm, {
         headers: getHeaders(),
       });
       setPasswordForm({
@@ -569,11 +652,12 @@ export default function Account() {
         new_password: "",
         new_password_confirmation: "",
       });
-      setMsg({ type: "success", text: "Đổi mật khẩu thành công!" });
+      setMsg({ type: "success", text: ACCOUNT_MESSAGES.changePasswordSuccess });
     } catch (err) {
       setMsg({
         type: "error",
-        text: err.response?.data?.message || "Đổi mật khẩu thất bại.",
+        text:
+          err.response?.data?.message || ACCOUNT_MESSAGES.changePasswordError,
       });
     } finally {
       setSaving(false);
@@ -587,18 +671,18 @@ export default function Account() {
     setCancellingOrderId(cancelConfirmOrder.id);
     try {
       await axios.post(
-        `/api/orders/${cancelConfirmOrder.id}/cancel`,
+        ACCOUNT_API_ENDPOINTS.orderCancel(cancelConfirmOrder.id),
         {},
         { headers: getHeaders() }
       );
       setCancelConfirmOrder(null);
-      setMsg({ type: "success", text: "Đã hủy đơn hàng thành công." });
+      setMsg({ type: "success", text: ACCOUNT_MESSAGES.cancelOrderSuccess });
       await fetchOrders();
       await refreshUser();
     } catch (err) {
       setMsg({
         type: "error",
-        text: err.response?.data?.message || "Không thể hủy đơn hàng này.",
+        text: err.response?.data?.message || ACCOUNT_MESSAGES.cancelOrderError,
       });
       setCancelConfirmOrder(null);
     } finally {
@@ -614,16 +698,16 @@ export default function Account() {
       for (const item of order.items) {
         if (item.productId) {
           await axios.post(
-            "/api/cart/add",
+            ACCOUNT_API_ENDPOINTS.cartAdd,
             { product_id: item.productId, quantity: item.quantity },
             { headers: getHeaders() }
           );
         }
       }
       window.dispatchEvent(new Event("cart-updated"));
-      window.location.href = "/cart";
+      window.location.href = ACCOUNT_ROUTES.cart;
     } catch {
-      setMsg({ type: "error", text: "Không thể thêm lại sản phẩm vào giỏ." });
+      setMsg({ type: "error", text: ACCOUNT_MESSAGES.reorderError });
     } finally {
       setReorderingOrderId(null);
     }
@@ -637,7 +721,7 @@ export default function Account() {
     setReviewError("");
     try {
       await axios.post(
-        "/api/reviews",
+        ACCOUNT_API_ENDPOINTS.reviews,
         {
           product_id: reviewTarget.productId,
           order_id: reviewTarget.orderId,
@@ -649,11 +733,11 @@ export default function Account() {
       );
       setReviewTarget(null);
       setReviewComment("");
-      setMsg({ type: "success", text: "Cảm ơn bạn đã gửi đánh giá ấn phẩm!" });
+      setMsg({ type: "success", text: ACCOUNT_MESSAGES.submitReviewSuccess });
       await fetchOrders();
     } catch (err) {
       setReviewError(
-        err.response?.data?.message || "Không thể gửi đánh giá lúc này."
+        err.response?.data?.message || ACCOUNT_MESSAGES.submitReviewError
       );
     } finally {
       setReviewSubmitting(false);
@@ -678,16 +762,22 @@ export default function Account() {
           const fd = new FormData();
           fd.append("avatar", file);
           try {
-            await axios.post("/api/profile/avatar", fd, {
+            await axios.post(ACCOUNT_API_ENDPOINTS.avatar, fd, {
               headers: {
                 ...getHeaders(),
                 "Content-Type": "multipart/form-data",
               },
             });
             await refreshUser();
-            setMsg({ type: "success", text: "Đã cập nhật ảnh đại diện!" });
+            setMsg({
+              type: "success",
+              text: ACCOUNT_MESSAGES.updateAvatarSuccess,
+            });
           } catch {
-            setMsg({ type: "error", text: "Cập nhật ảnh đại diện thất bại." });
+            setMsg({
+              type: "error",
+              text: ACCOUNT_MESSAGES.updateAvatarError,
+            });
           }
         }}
       />
@@ -705,7 +795,7 @@ export default function Account() {
             <div className="flex items-start justify-between gap-3 border-b border-stone-100 pb-3.5">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-widest text-orange-700">
-                  Hỗ trợ trong vòng 3 ngày &bull; Đơn {returnModalOrder.code}
+                  Hỗ trợ trong vòng {ACCOUNT_CONFIG.returnWindowDays} ngày &bull; Đơn {returnModalOrder.code}
                 </span>
                 <h3 className="font-serif text-lg sm:text-xl font-bold text-[#1A1A1A] mt-0.5">
                   Phiếu Yêu Cầu Hoàn Đơn / Đổi Trả
@@ -723,9 +813,10 @@ export default function Account() {
 
             <div className="p-3 rounded-xl bg-orange-50 border border-orange-200 text-xs text-orange-950 leading-relaxed">
               Thời hạn hỗ trợ còn lại:{" "}
-              <strong>{returnModalOrder.returnRemainingText}</strong>. Nếu quá 3
-              ngày kể từ khi xác nhận đã giao mà không phát sinh yêu cầu, đơn
-              hàng sẽ tự động chuyển sang trạng thái <strong>Hoàn thành</strong>.
+              <strong>{returnModalOrder.returnRemainingText}</strong>. Nếu quá{" "}
+              {ACCOUNT_CONFIG.returnWindowDays} ngày kể từ khi xác nhận đã giao
+              mà không phát sinh yêu cầu, đơn hàng sẽ tự động chuyển sang trạng
+              thái <strong>Hoàn thành</strong>.
             </div>
 
             {returnError && (
@@ -838,7 +929,7 @@ export default function Account() {
                               <div className="text-[11px] text-stone-500 mt-0.5">
                                 Đã mua: <strong>{maxQty}</strong> cuốn &bull;{" "}
                                 {Number(item.unitPrice || 0).toLocaleString(
-                                  "vi-VN"
+                                  ACCOUNT_CONFIG.currencyLocale
                                 )}
                                 đ
                               </div>
@@ -912,14 +1003,17 @@ export default function Account() {
 
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-600 mb-1.5">
-                  Hình ảnh chứng minh (Tối đa 4 ảnh)
+                  Hình ảnh chứng minh (Tối đa {ACCOUNT_CONFIG.maxReturnImages} ảnh)
                 </label>
                 <input
                   type="file"
                   accept="image/*"
                   multiple
                   onChange={(e) => {
-                    const selected = Array.from(e.target.files || []).slice(0, 4);
+                    const selected = Array.from(e.target.files || []).slice(
+                      0,
+                      ACCOUNT_CONFIG.maxReturnImages
+                    );
                     setReturnFiles(selected);
                   }}
                   className="w-full text-xs text-stone-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-orange-100 file:text-orange-900 hover:file:bg-orange-200 cursor-pointer"
@@ -967,16 +1061,16 @@ export default function Account() {
       {/* CONFIRM MODAL HỦY ĐƠN HÀNG */}
       <ConfirmModal
         open={Boolean(cancelConfirmOrder)}
-        variant="danger"
-        title="Xác nhận hủy đơn hàng"
-        message="Bạn có chắc chắn muốn hủy đơn hàng này không? Thao tác này không thể hoàn tác."
+        variant={CANCEL_ORDER_MODAL_CONFIG.variant}
+        title={CANCEL_ORDER_MODAL_CONFIG.title}
+        message={CANCEL_ORDER_MODAL_CONFIG.message}
         detailText={
           cancelConfirmOrder
             ? `Đơn hàng ${formatOrderCode(cancelConfirmOrder)}`
             : ""
         }
-        confirmText="Xác nhận hủy đơn"
-        cancelText="Giữ lại đơn"
+        confirmText={CANCEL_ORDER_MODAL_CONFIG.confirmText}
+        cancelText={CANCEL_ORDER_MODAL_CONFIG.cancelText}
         loading={Boolean(cancellingOrderId)}
         onConfirm={handleConfirmCancelOrder}
         onCancel={() => !cancellingOrderId && setCancelConfirmOrder(null)}
@@ -1074,7 +1168,7 @@ export default function Account() {
         onReorderOrder={handleReorderOrder}
         onOpenReturnModal={handleOpenReturnModal}
         onOpenContactModal={() => {
-          window.open("https://zalo.me", "_blank");
+          window.open(ACCOUNT_ROUTES.supportZalo, "_blank");
         }}
         reviewTarget={reviewTarget}
         reviewRating={reviewRating}
@@ -1093,7 +1187,7 @@ export default function Account() {
             productImage: resolveAssetUrl(p.image_path || p.image),
             productAltImage: resolveAssetUrl(p.thumbnail),
           });
-          setReviewRating(5);
+          setReviewRating(ACCOUNT_CONFIG.defaultReviewRating);
           setReviewComment("");
           setReviewError("");
         }}

@@ -6,6 +6,50 @@ import ConfirmModal from "../components/ConfirmModal";
 import ProductService from "../services/ProductService";
 import { enrichBookWithSampleMeta } from "../data/homeMockData";
 
+// ============================================================================
+// CẤU HÌNH TRANG GIỎ HÀNG (CART CONFIG)
+// ============================================================================
+const CART_CONFIG = {
+  syncIntervalMs: 8000, // Chu kỳ đồng bộ giỏ hàng giữa các tab/trình duyệt (ms)
+  minQuantity: 1, // Số lượng sản phẩm tối thiểu trong giỏ
+};
+
+const CART_STORAGE_KEYS = {
+  token: "token",
+  user: "user",
+  cartSync: "bookhouse_cart_sync",
+};
+
+const CART_EVENTS = {
+  userUpdated: "user-updated",
+  cartUpdated: "cart-updated",
+};
+
+const CART_DEFAULTS = {
+  bookTitle: "Ấn phẩm BookHouse",
+  updatingText: "Đang cập nhật",
+  coverType: "Bìa mềm",
+};
+
+const CART_REMOVE_MODAL_CONFIG = {
+  variant: "danger",
+  title: "Xóa sản phẩm khỏi giỏ hàng",
+  message: "Bạn có chắc chắn muốn xóa cuốn sách này khỏi giỏ ấn phẩm không?",
+  confirmText: "Xóa khỏi giỏ",
+  cancelText: "Giữ lại",
+};
+
+const CART_MESSAGES = {
+  loadError: "Không thể tải dữ liệu giỏ hàng.",
+  minQuantityError: `Số lượng sản phẩm tối thiểu là ${CART_CONFIG.minQuantity} cuốn.`,
+  updateQuantityError: "Không thể cập nhật số lượng sản phẩm.",
+  removeItemError: "Không thể xóa sản phẩm khỏi giỏ hàng.",
+  exceedStockError: (title, stock) =>
+    `Sách "${title}" chỉ còn ${stock} cuốn trong kho.`,
+  removeItemSuccess: (title) => `Đã xóa "${title}" khỏi giỏ hàng.`,
+};
+// ============================================================================
+
 function resolveProductImage(item) {
   const raw =
     item?.image ||
@@ -65,7 +109,7 @@ export default function Cart() {
   const [removingItem, setRemovingItem] = useState(null);
 
   const loadCart = useCallback(async (silent = false) => {
-    const token = localStorage.getItem("token");
+    const token = localStorage.getItem(CART_STORAGE_KEYS.token);
     if (!token) {
       setLoading(false);
       setShowLoginModal(true);
@@ -81,12 +125,12 @@ export default function Cart() {
       setItems(Array.isArray(cartItems) ? cartItems : []);
     } catch (err) {
       if (err.response?.status === 401) {
-        localStorage.removeItem("token");
-        localStorage.removeItem("user");
+        localStorage.removeItem(CART_STORAGE_KEYS.token);
+        localStorage.removeItem(CART_STORAGE_KEYS.user);
         setShowLoginModal(true);
       } else if (!silent) {
         setErrorMsg(
-          err.response?.data?.message || "Không thể tải dữ liệu giỏ hàng."
+          err.response?.data?.message || CART_MESSAGES.loadError
         );
       }
     } finally {
@@ -101,7 +145,7 @@ export default function Cart() {
 
     // 1. Tự động tải lại giỏ hàng khi người dùng đăng nhập qua AuthModal
     const handleUserUpdated = () => {
-      if (localStorage.getItem("token")) {
+      if (localStorage.getItem(CART_STORAGE_KEYS.token)) {
         setShowLoginModal(false);
         loadCart(false);
       }
@@ -113,34 +157,40 @@ export default function Cart() {
     };
 
     const handleStorageChange = (e) => {
-      if (e.key === "bookhouse_cart_sync") {
+      if (e.key === CART_STORAGE_KEYS.cartSync) {
         loadCart(true);
       }
     };
 
     // 3. Đồng bộ ngay khi chuyển từ trình duyệt/cửa sổ khác quay lại tab Giỏ hàng
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible" && localStorage.getItem("token")) {
+      if (
+        document.visibilityState === "visible" &&
+        localStorage.getItem(CART_STORAGE_KEYS.token)
+      ) {
         loadCart(true);
       }
     };
 
-    // 4. Đồng bộ định kỳ mỗi 8 giây cho trường hợp mở 2 trình duyệt khác nhau (Chrome & Edge)
+    // 4. Đồng bộ định kỳ cho trường hợp mở 2 trình duyệt khác nhau (Chrome & Edge)
     const syncInterval = setInterval(() => {
-      if (document.visibilityState === "visible" && localStorage.getItem("token")) {
+      if (
+        document.visibilityState === "visible" &&
+        localStorage.getItem(CART_STORAGE_KEYS.token)
+      ) {
         loadCart(true);
       }
-    }, 8000);
+    }, CART_CONFIG.syncIntervalMs);
 
-    window.addEventListener("user-updated", handleUserUpdated);
-    window.addEventListener("cart-updated", handleCartUpdated);
+    window.addEventListener(CART_EVENTS.userUpdated, handleUserUpdated);
+    window.addEventListener(CART_EVENTS.cartUpdated, handleCartUpdated);
     window.addEventListener("storage", handleStorageChange);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       clearInterval(syncInterval);
-      window.removeEventListener("user-updated", handleUserUpdated);
-      window.removeEventListener("cart-updated", handleCartUpdated);
+      window.removeEventListener(CART_EVENTS.userUpdated, handleUserUpdated);
+      window.removeEventListener(CART_EVENTS.cartUpdated, handleCartUpdated);
       window.removeEventListener("storage", handleStorageChange);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
@@ -156,12 +206,12 @@ export default function Cart() {
         item.title ||
         productObj.title ||
         productObj.name ||
-        "Ấn phẩm BookHouse"
+        CART_DEFAULTS.bookTitle
       ).normalize("NFC");
       const cleanAuthor = (
         item.author ||
         productObj.author ||
-        "Đang cập nhật"
+        CART_DEFAULTS.updatingText
       ).normalize("NFC");
 
       const enrichedBook = enrichBookWithSampleMeta({
@@ -184,16 +234,19 @@ export default function Cart() {
         productId,
         title: cleanTitle,
         author: cleanAuthor,
-        publisher: enrichedBook.publisher || "Đang cập nhật",
+        publisher: enrichedBook.publisher || CART_DEFAULTS.updatingText,
         publishYear: enrichedBook.publish_year || "",
-        coverType: enrichedBook.cover_type || "Bìa mềm",
+        coverType: enrichedBook.cover_type || CART_DEFAULTS.coverType,
         pages: enrichedBook.pages || "",
         rating: Number(enrichedBook.rating || 0),
         categoryId: enrichedBook.category_id || "",
         categoryName: categoryName || "",
         originalPrice: Number(enrichedBook.original_price || 0),
         stock: Number(item.stock ?? productObj.stock ?? enrichedBook.stock ?? 0),
-        quantity: Math.max(1, Number(item.quantity || 1)),
+        quantity: Math.max(
+          CART_CONFIG.minQuantity,
+          Number(item.quantity || CART_CONFIG.minQuantity)
+        ),
         resolvedImage,
         fallbackImage: getFallbackImageUrl(resolvedImage),
       };
@@ -202,7 +255,11 @@ export default function Cart() {
 
   const totalBooks = useMemo(
     () =>
-      enrichedItems.reduce((sum, item) => sum + Math.max(1, Number(item.quantity || 0)), 0),
+      enrichedItems.reduce(
+        (sum, item) =>
+          sum + Math.max(CART_CONFIG.minQuantity, Number(item.quantity || 0)),
+        0
+      ),
     [enrichedItems]
   );
 
@@ -210,7 +267,9 @@ export default function Cart() {
     () =>
       enrichedItems.reduce(
         (sum, item) =>
-          sum + Number(item.price || 0) * Math.max(1, Number(item.quantity || 0)),
+          sum +
+          Number(item.price || 0) *
+            Math.max(CART_CONFIG.minQuantity, Number(item.quantity || 0)),
         0
       ),
     [enrichedItems]
@@ -219,17 +278,19 @@ export default function Cart() {
   const handleUpdateQuantity = async (item, nextQty) => {
     const safeQty = parseInt(nextQty, 10);
     // Chặn tuyệt đối số lượng âm hoặc <= 0 kể cả khi người dùng mở F12 sửa DOM/HTML
-    if (!Number.isFinite(safeQty) || safeQty < 1 || updatingId === item.id) {
-      if (Number.isFinite(safeQty) && safeQty < 1) {
-        setErrorMsg("Số lượng sản phẩm tối thiểu là 1 cuốn.");
+    if (
+      !Number.isFinite(safeQty) ||
+      safeQty < CART_CONFIG.minQuantity ||
+      updatingId === item.id
+    ) {
+      if (Number.isFinite(safeQty) && safeQty < CART_CONFIG.minQuantity) {
+        setErrorMsg(CART_MESSAGES.minQuantityError);
       }
       return;
     }
 
     if (item.stock > 0 && safeQty > item.stock) {
-      setErrorMsg(
-        `Sách "${item.title}" chỉ còn ${item.stock} cuốn trong kho.`
-      );
+      setErrorMsg(CART_MESSAGES.exceedStockError(item.title, item.stock));
       return;
     }
 
@@ -243,10 +304,10 @@ export default function Cart() {
           row.id === item.id ? { ...row, quantity: safeQty } : row
         )
       );
-      window.dispatchEvent(new CustomEvent("cart-updated"));
+      window.dispatchEvent(new CustomEvent(CART_EVENTS.cartUpdated));
     } catch (err) {
       setErrorMsg(
-        err.response?.data?.message || "Không thể cập nhật số lượng sản phẩm."
+        err.response?.data?.message || CART_MESSAGES.updateQuantityError
       );
     } finally {
       setUpdatingId(null);
@@ -263,12 +324,12 @@ export default function Cart() {
     try {
       await ProductService.removeCartItem(target.id);
       setItems((prev) => prev.filter((row) => row.id !== target.id));
-      window.dispatchEvent(new CustomEvent("cart-updated"));
-      setNoticeMsg(`Đã xóa "${target.title}" khỏi giỏ hàng.`);
+      window.dispatchEvent(new CustomEvent(CART_EVENTS.cartUpdated));
+      setNoticeMsg(CART_MESSAGES.removeItemSuccess(target.title));
       setRemovingItem(null);
     } catch (err) {
       setErrorMsg(
-        err.response?.data?.message || "Không thể xóa sản phẩm khỏi giỏ hàng."
+        err.response?.data?.message || CART_MESSAGES.removeItemError
       );
     } finally {
       setUpdatingId(null);
@@ -297,16 +358,16 @@ export default function Cart() {
       {/* Popup xác nhận dùng chung khi bấm xóa sản phẩm khỏi giỏ */}
       <ConfirmModal
         open={Boolean(removingItem)}
-        variant="danger"
-        title="Xóa sản phẩm khỏi giỏ hàng"
-        message="Bạn có chắc chắn muốn xóa cuốn sách này khỏi giỏ ấn phẩm không?"
+        variant={CART_REMOVE_MODAL_CONFIG.variant}
+        title={CART_REMOVE_MODAL_CONFIG.title}
+        message={CART_REMOVE_MODAL_CONFIG.message}
         detailText={
           removingItem
             ? `${removingItem.title} (${removingItem.quantity} cuốn)`
             : ""
         }
-        confirmText="Xóa khỏi giỏ"
-        cancelText="Giữ lại"
+        confirmText={CART_REMOVE_MODAL_CONFIG.confirmText}
+        cancelText={CART_REMOVE_MODAL_CONFIG.cancelText}
         loading={Boolean(removingItem && updatingId === removingItem.id)}
         onConfirm={handleConfirmRemove}
         onCancel={() => !updatingId && setRemovingItem(null)}

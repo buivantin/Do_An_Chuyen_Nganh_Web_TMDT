@@ -6,6 +6,45 @@ import LoginRequiredModal from "../components/LoginRequiredModal";
 import ProductService from "../services/ProductService";
 import { resolveBookImageUrl } from "../components/ProductCard";
 
+// ============================================================================
+// CẤU HÌNH TRANG CHI TIẾT SẢN PHẨM (PRODUCT DETAIL CONFIG)
+// ============================================================================
+const PRODUCT_DETAIL_API_ENDPOINT = "/api/products";
+const RELATED_PRODUCTS_API_ENDPOINT = "/api/products";
+const RELATED_BOOKS_LIMIT = 4; // Số sách gợi ý cùng danh mục hiển thị tối đa
+const RELATED_BOOKS_FETCH_SIZE = RELATED_BOOKS_LIMIT + 1; // Lấy dư 1 cuốn để loại trừ sách hiện tại
+const DEFAULT_QUANTITY = 1; // Số lượng đặt mua mặc định
+const CART_PAGE_URL = "/cart";
+const PRODUCTS_BASE_URL = "/products";
+const REVIEWS_SECTION_ID = "product-reviews";
+
+const PRODUCT_DETAIL_DEFAULTS = {
+  title: "Ấn phẩm đang cập nhật",
+  updatingText: "Đang cập nhật",
+};
+
+const SPEC_LABELS = {
+  author: "Tác giả",
+  publisher: "Nhà xuất bản",
+  publishYear: "Năm xuất bản",
+  category: "Thể loại",
+  pages: "Số trang",
+  coverType: "Hình thức bìa",
+  isbn: "Mã ISBN",
+};
+
+const PRODUCT_DETAIL_MESSAGES = {
+  missingId: "Không xác định được mã sản phẩm.",
+  notFound: "Không tìm thấy thông tin sách trong hệ thống.",
+  loadError: "Không thể tải dữ liệu chi tiết sách từ hệ thống.",
+  addToCartError: "Không thể thêm sản phẩm vào giỏ hàng.",
+  buyNowError: "Không thể thực hiện mua ngay, vui lòng thử lại.",
+  addToCartSuccess: (qty, bookTitle) =>
+    `Đã thêm ${qty} cuốn "${bookTitle}" vào giỏ hàng.`,
+  addRelatedSuccess: (bookTitle) => `Đã thêm "${bookTitle}" vào giỏ hàng.`,
+};
+// ============================================================================
+
 function extractProductIdFromUrl() {
   if (typeof window === "undefined") return null;
   const parts = window.location.pathname.split("/").filter(Boolean);
@@ -18,7 +57,7 @@ export default function ProductDetail({ productId: propProductId = null }) {
 
   const [book, setBook] = useState(null);
   const [relatedBooks, setRelatedBooks] = useState([]);
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState(DEFAULT_QUANTITY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [cartNotice, setCartNotice] = useState({ type: "", text: "" });
@@ -30,7 +69,7 @@ export default function ProductDetail({ productId: propProductId = null }) {
   // Tải chi tiết sản phẩm 100% từ DB qua /api/products/{id}
   useEffect(() => {
     if (!productId) {
-      setError("Không xác định được mã sản phẩm.");
+      setError(PRODUCT_DETAIL_MESSAGES.missingId);
       setLoading(false);
       return;
     }
@@ -38,25 +77,25 @@ export default function ProductDetail({ productId: propProductId = null }) {
     let active = true;
     setLoading(true);
     setError("");
-    setQuantity(1);
+    setQuantity(DEFAULT_QUANTITY);
 
     axios
-      .get(`/api/products/${productId}`, {
+      .get(`${PRODUCT_DETAIL_API_ENDPOINT}/${productId}`, {
         headers: { Accept: "application/json" },
       })
       .then((res) => {
         if (!active) return;
         const raw = res.data?.data || res.data;
         if (!raw || !raw.id) {
-          setError("Không tìm thấy thông tin sách trong hệ thống.");
+          setError(PRODUCT_DETAIL_MESSAGES.notFound);
           setBook(null);
           return;
         }
 
         const normalized = {
           ...raw,
-          title: raw.name || raw.title || "Ấn phẩm đang cập nhật",
-          name: raw.name || raw.title || "Ấn phẩm đang cập nhật",
+          title: raw.name || raw.title || PRODUCT_DETAIL_DEFAULTS.title,
+          name: raw.name || raw.title || PRODUCT_DETAIL_DEFAULTS.title,
           publish_year:
             raw.published_year ??
             raw.publish_year ??
@@ -82,9 +121,12 @@ export default function ProductDetail({ productId: propProductId = null }) {
 
         if (catId) {
           axios
-            .get(`/api/products?category_id=${catId}&per_page=5`, {
-              headers: { Accept: "application/json" },
-            })
+            .get(
+              `${RELATED_PRODUCTS_API_ENDPOINT}?category_id=${catId}&per_page=${RELATED_BOOKS_FETCH_SIZE}`,
+              {
+                headers: { Accept: "application/json" },
+              }
+            )
             .then((relRes) => {
               if (!active) return;
               const list = Array.isArray(relRes.data?.data)
@@ -95,7 +137,7 @@ export default function ProductDetail({ productId: propProductId = null }) {
               setRelatedBooks(
                 list
                   .filter((item) => String(item.id) !== String(normalized.id))
-                  .slice(0, 4)
+                  .slice(0, RELATED_BOOKS_LIMIT)
               );
             })
             .catch(() => {
@@ -107,7 +149,7 @@ export default function ProductDetail({ productId: propProductId = null }) {
       })
       .catch(() => {
         if (!active) return;
-        setError("Không thể tải dữ liệu chi tiết sách từ hệ thống.");
+        setError(PRODUCT_DETAIL_MESSAGES.loadError);
         setBook(null);
       })
       .finally(() => {
@@ -134,12 +176,12 @@ export default function ProductDetail({ productId: propProductId = null }) {
   }, []);
 
   const handleDecreaseQty = () => {
-    setQuantity((q) => Math.max(1, q - 1));
+    setQuantity((q) => Math.max(DEFAULT_QUANTITY, q - 1));
   };
 
   const handleIncreaseQty = () => {
-    const maxStock = Number(book?.stock || 1);
-    setQuantity((q) => Math.min(Math.max(1, maxStock), q + 1));
+    const maxStock = Number(book?.stock || DEFAULT_QUANTITY);
+    setQuantity((q) => Math.min(Math.max(DEFAULT_QUANTITY, maxStock), q + 1));
   };
 
   const handleAddToCart = async () => {
@@ -158,7 +200,7 @@ export default function ProductDetail({ productId: propProductId = null }) {
       window.dispatchEvent(new CustomEvent("cart-updated"));
       setCartNotice({
         type: "success",
-        text: `Đã thêm ${quantity} cuốn "${book.name}" vào giỏ hàng.`,
+        text: PRODUCT_DETAIL_MESSAGES.addToCartSuccess(quantity, book.name),
       });
     } catch (err) {
       if (err?.response?.status === 401) {
@@ -170,7 +212,7 @@ export default function ProductDetail({ productId: propProductId = null }) {
         type: "error",
         text:
           err?.response?.data?.message ||
-          "Không thể thêm sản phẩm vào giỏ hàng.",
+          PRODUCT_DETAIL_MESSAGES.addToCartError,
       });
     } finally {
       setSubmitting(false);
@@ -190,7 +232,7 @@ export default function ProductDetail({ productId: propProductId = null }) {
     try {
       await ProductService.addToCart(book.id, quantity);
       window.dispatchEvent(new CustomEvent("cart-updated"));
-      window.location.href = "/cart";
+      window.location.href = CART_PAGE_URL;
     } catch (err) {
       if (err?.response?.status === 401) {
         localStorage.removeItem("token");
@@ -200,8 +242,7 @@ export default function ProductDetail({ productId: propProductId = null }) {
       setCartNotice({
         type: "error",
         text:
-          err?.response?.data?.message ||
-          "Không thể thực hiện mua ngay, vui lòng thử lại.",
+          err?.response?.data?.message || PRODUCT_DETAIL_MESSAGES.buyNowError,
       });
       setSubmitting(false);
     }
@@ -215,11 +256,13 @@ export default function ProductDetail({ productId: propProductId = null }) {
       return;
     }
     try {
-      await ProductService.addToCart(item.id, 1);
+      await ProductService.addToCart(item.id, DEFAULT_QUANTITY);
       window.dispatchEvent(new CustomEvent("cart-updated"));
       setCartNotice({
         type: "success",
-        text: `Đã thêm "${item.name || item.title}" vào giỏ hàng.`,
+        text: PRODUCT_DETAIL_MESSAGES.addRelatedSuccess(
+          item.name || item.title
+        ),
       });
     } catch (err) {
       if (err?.response?.status === 401) {
@@ -231,13 +274,13 @@ export default function ProductDetail({ productId: propProductId = null }) {
         type: "error",
         text:
           err?.response?.data?.message ||
-          "Không thể thêm sản phẩm vào giỏ hàng.",
+          PRODUCT_DETAIL_MESSAGES.addToCartError,
       });
     }
   };
 
   const handleScrollToReviews = () => {
-    const el = document.getElementById("product-reviews");
+    const el = document.getElementById(REVIEWS_SECTION_ID);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -270,37 +313,39 @@ export default function ProductDetail({ productId: propProductId = null }) {
 
     const rows = [
       {
-        label: "Tác giả",
-        value: book.author || "Đang cập nhật",
+        label: SPEC_LABELS.author,
+        value: book.author || PRODUCT_DETAIL_DEFAULTS.updatingText,
         href: book.author
-          ? `/products?author=${encodeURIComponent(book.author)}`
+          ? `${PRODUCTS_BASE_URL}?author=${encodeURIComponent(book.author)}`
           : null,
       },
       {
-        label: "Nhà xuất bản",
-        value: book.publisher || "Đang cập nhật",
+        label: SPEC_LABELS.publisher,
+        value: book.publisher || PRODUCT_DETAIL_DEFAULTS.updatingText,
         href: book.publisher
-          ? `/products?publisher=${encodeURIComponent(book.publisher)}`
+          ? `${PRODUCTS_BASE_URL}?publisher=${encodeURIComponent(
+              book.publisher
+            )}`
           : null,
       },
       {
-        label: "Năm xuất bản",
-        value: book.publish_year || "Đang cập nhật",
+        label: SPEC_LABELS.publishYear,
+        value: book.publish_year || PRODUCT_DETAIL_DEFAULTS.updatingText,
       },
       {
-        label: "Thể loại",
-        value: categoryName || "Đang cập nhật",
+        label: SPEC_LABELS.category,
+        value: categoryName || PRODUCT_DETAIL_DEFAULTS.updatingText,
         href: book.category_id
-          ? `/products?category_id=${book.category_id}`
+          ? `${PRODUCTS_BASE_URL}?category_id=${book.category_id}`
           : null,
       },
       ...(book.pages
-        ? [{ label: "Số trang", value: `${book.pages} trang` }]
+        ? [{ label: SPEC_LABELS.pages, value: `${book.pages} trang` }]
         : []),
       ...(book.cover_type
-        ? [{ label: "Hình thức bìa", value: book.cover_type }]
+        ? [{ label: SPEC_LABELS.coverType, value: book.cover_type }]
         : []),
-      ...(book.isbn ? [{ label: "Mã ISBN", value: book.isbn }] : []),
+      ...(book.isbn ? [{ label: SPEC_LABELS.isbn, value: book.isbn }] : []),
     ];
 
     return {
