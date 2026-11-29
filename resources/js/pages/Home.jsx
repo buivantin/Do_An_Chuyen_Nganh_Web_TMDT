@@ -6,6 +6,50 @@ import BookSliderSection from "../components/BookSliderSection";
 import LoginRequiredModal from "../components/LoginRequiredModal";
 import ProductService from "../services/ProductService";
 
+// ============================================================================
+// CẤU HÌNH TRANG CHỦ (HOME PAGE CONFIG)
+// ============================================================================
+const HOME_API_ENDPOINT = "/api/home";
+const MAX_SLIDER_BOOKS = 12; // Số sách tối đa trên mỗi slider (3 lượt trượt x 4 sách)
+const SLIDER_AUTOPLAY_INTERVAL = 4200; // Thời gian tự động lướt slider (ms)
+const SKELETON_COUNT = 4; // Số thẻ khung xương hiển thị khi đang tải dữ liệu
+const TOAST_DURATION_MS = 3000; // Thời gian hiển thị thông báo giỏ hàng (ms)
+
+const HOME_SECTIONS_CONFIG = {
+  newest: {
+    id: "section-newest",
+    subtitle: "Vừa cập bến kệ sách",
+    title: "Sách Mới Về",
+    badgeText: "Mới phát hành",
+    viewAllHref: "/products?sort=newest",
+  },
+  bestseller: {
+    id: "section-bestseller",
+    subtitle: "Độc giả tin chọn",
+    title: "Sách Bán Chạy Nhất",
+    badgeText: "🔥 Hot",
+    viewAllHref: "/products?sort=bestseller",
+  },
+  topRated: {
+    id: "section-top-rated",
+    subtitle: "Cộng đồng bình chọn",
+    title: "Top Sách Đánh Giá Cao",
+    badgeText: "★ Đánh giá cao",
+    viewAllHref: "/products?sort=rating",
+  },
+  category: {
+    subtitle: "Tủ sách chuyên đề",
+    viewAllBaseHref: "/products?category_id=",
+  },
+};
+
+const HOME_MESSAGES = {
+  loadError: "Không thể tải dữ liệu sách từ hệ thống.",
+  addToCartError: "Không thể thêm vào giỏ hàng, vui lòng thử lại.",
+  addToCartSuccess: (bookTitle) => `Đã thêm "${bookTitle}" vào giỏ hàng.`,
+};
+// ============================================================================
+
 export default function Home() {
   const [latestBooks, setLatestBooks] = useState([]);
   const [bestsellerBooks, setBestsellerBooks] = useState([]);
@@ -18,15 +62,21 @@ export default function Home() {
 
   useEffect(() => {
     axios
-      .get("/api/home")
+      .get(HOME_API_ENDPOINT)
       .then((res) => {
         const data = res.data?.data || {};
-        const latest = Array.isArray(data.latest_books) ? data.latest_books : [];
+        const rawLatest = Array.isArray(data.latest_books)
+          ? data.latest_books
+          : [];
+
+        const rawCategories = Array.isArray(data.categories_with_books)
+          ? data.categories_with_books
+          : [];
 
         const allPool =
-          latest.length > 0
-            ? latest
-            : (data.categories_with_books || []).flatMap((c) => c.books || []);
+          rawLatest.length > 0
+            ? rawLatest
+            : rawCategories.flatMap((c) => c.books || []);
 
         const bestsellers =
           Array.isArray(data.bestseller_books) && data.bestseller_books.length > 0
@@ -42,13 +92,20 @@ export default function Home() {
                 (a, b) => Number(b.rating || 0) - Number(a.rating || 0)
               );
 
-        setLatestBooks(latest);
-        setBestsellerBooks(bestsellers);
-        setTopRatedBooks(topRated);
-        setCategoriesWithBooks(data.categories_with_books || []);
+        setLatestBooks(rawLatest.slice(0, MAX_SLIDER_BOOKS));
+        setBestsellerBooks(bestsellers.slice(0, MAX_SLIDER_BOOKS));
+        setTopRatedBooks(topRated.slice(0, MAX_SLIDER_BOOKS));
+        setCategoriesWithBooks(
+          rawCategories.map((cat) => ({
+            ...cat,
+            books: Array.isArray(cat.books)
+              ? cat.books.slice(0, MAX_SLIDER_BOOKS)
+              : [],
+          }))
+        );
       })
       .catch(() => {
-        setError("Không thể tải dữ liệu sách từ hệ thống.");
+        setError(HOME_MESSAGES.loadError);
       })
       .finally(() => {
         setLoading(false);
@@ -68,7 +125,7 @@ export default function Home() {
       window.dispatchEvent(new CustomEvent("cart-updated"));
       setCartToast({
         type: "success",
-        text: `Đã thêm "${book.name || book.title}" vào giỏ hàng.`,
+        text: HOME_MESSAGES.addToCartSuccess(book.name || book.title),
       });
     } catch (err) {
       if (err?.response?.status === 401) {
@@ -78,12 +135,10 @@ export default function Home() {
       }
       setCartToast({
         type: "error",
-        text:
-          err?.response?.data?.message ||
-          "Không thể thêm vào giỏ hàng, vui lòng thử lại.",
+        text: err?.response?.data?.message || HOME_MESSAGES.addToCartError,
       });
     } finally {
-      setTimeout(() => setCartToast({ type: "", text: "" }), 3000);
+      setTimeout(() => setCartToast({ type: "", text: "" }), TOAST_DURATION_MS);
     }
   };
 
@@ -107,7 +162,7 @@ export default function Home() {
 
         {loading ? (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {Array.from({ length: 4 }).map((_, idx) => (
+            {Array.from({ length: SKELETON_COUNT }).map((_, idx) => (
               <div
                 key={idx}
                 className="bg-white rounded-2xl p-3 border border-stone-200/80 animate-pulse space-y-3"
@@ -125,36 +180,27 @@ export default function Home() {
           </div>
         ) : (
           <>
-            {/* 2. Slider Sách Mới Về (xét theo ngày thêm) */}
+            {/* 2. Slider Sách Mới Về */}
             <BookSliderSection
-              id="section-newest"
-              subtitle="Vừa cập bến kệ sách"
-              title="Sách Mới Về"
-              badgeText="Mới phát hành"
+              {...HOME_SECTIONS_CONFIG.newest}
               books={latestBooks}
-              viewAllHref="/products?sort=newest"
+              autoPlayInterval={SLIDER_AUTOPLAY_INTERVAL}
               onAddToCart={handleAddToCart}
             />
 
-            {/* 3. Slider Sách Bán Chạy (dựa vào lần xuất hiện trong hóa đơn) */}
+            {/* 3. Slider Sách Bán Chạy */}
             <BookSliderSection
-              id="section-bestseller"
-              subtitle="Độc giả tin chọn"
-              title="Sách Bán Chạy Nhất"
-              badgeText="🔥 Hot"
+              {...HOME_SECTIONS_CONFIG.bestseller}
               books={bestsellerBooks}
-              viewAllHref="/products?sort=bestseller"
+              autoPlayInterval={SLIDER_AUTOPLAY_INTERVAL}
               onAddToCart={handleAddToCart}
             />
 
-            {/* 4. Slider Top Đánh Giá (số sao trung bình cao nhất) */}
+            {/* 4. Slider Top Đánh Giá */}
             <BookSliderSection
-              id="section-top-rated"
-              subtitle="Cộng đồng bình chọn"
-              title="Top Sách Đánh Giá Cao"
-              badgeText="★ Đánh giá cao"
+              {...HOME_SECTIONS_CONFIG.topRated}
               books={topRatedBooks}
-              viewAllHref="/products?sort=rating"
+              autoPlayInterval={SLIDER_AUTOPLAY_INTERVAL}
               onAddToCart={handleAddToCart}
             />
 
@@ -163,10 +209,11 @@ export default function Home() {
               <BookSliderSection
                 key={category.id}
                 id={`category-${category.id}`}
-                subtitle="Tủ sách chuyên đề"
+                subtitle={HOME_SECTIONS_CONFIG.category.subtitle}
                 title={category.name}
                 books={category.books || []}
-                viewAllHref={`/products?category_id=${category.id}`}
+                viewAllHref={`${HOME_SECTIONS_CONFIG.category.viewAllBaseHref}${category.id}`}
+                autoPlayInterval={SLIDER_AUTOPLAY_INTERVAL}
                 onAddToCart={handleAddToCart}
               />
             ))}
