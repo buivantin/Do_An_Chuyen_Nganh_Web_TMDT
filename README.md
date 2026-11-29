@@ -59,3 +59,6 @@ php artisan db:seed
 
 # Hoặc làm mới CSDL và nạp lại từ đầu:
 php artisan migrate:fresh --seed
+
+# Link video DEMO
+https://drive.google.com/drive/folders/1GMMaSSXy6Trt30DX-MQM5nT3AiCWTZeZ
