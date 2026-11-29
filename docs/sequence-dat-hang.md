@@ -1,7 +1,7 @@
 # Biểu đồ tuần tự (Sequence Diagram) - Luồng Đặt hàng
 
 ## 1. Sơ đồ
-![Sequence Diagram Đặt hàng](./sequence-dat-hang.png)
+![Sequence Diagram Đặt hàng](./Sequence-dat-hang.png)
 
 ## 2. Mô tả luồng hoạt động
 
