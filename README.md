@@ -30,29 +30,19 @@ Phân quyền: Khách vãng lai, Khách hàng, Quản trị viên.
 | TM-13 | Quản lý đơn hàng (Admin) | TV5 |
 | TM-14 | Quản lý người dùng (Admin) | TV1 |
 
-## 2. Công nghệ
+## 2. Cài đặt Backend
 
-- **Backend:** Laravel 10+, PHP 8.2+, Composer
-- **Frontend:** React + Vite, Node.js ≥ 18.x, npm
-- **CSDL:** MySQL
-- **Kiến trúc:** Controller – Service – Repository
-- **Quản lý tiến độ:** Trello
-- **Quản lý mã nguồn:** Git/GitHub (nhánh `main`, `develop`, `feature/*`)
+1. Clone repo: `git clone https://github.com/buivantin/Do_An_Chuyen_Nganh_Web_TMDT`
+2. Cài thư viện: `composer install`
+3. Tạo file môi trường: `copy .env.example .env` (Windows) hoặc `cp .env.example .env` (Mac/Linux)
+4. Sinh khóa: `php artisan key:generate`
+5. Cấu hình DB trong `.env`: `DB_DATABASE=bookstore`, `DB_USERNAME=root`, `DB_PASSWORD=`
+6. Tạo bảng: `php artisan migrate`
+7. Nạp dữ liệu mẫu: `php artisan db:seed`
+8. Chạy dự án: `php artisan serve`
 
-## 3. Yêu cầu hệ thống
-
-- PHP 8.2+
-- Composer
-- MySQL 8+
-- Node.js ≥ 18.x và npm
-
-> **Vì sao cần các yêu cầu này?**  
-> Laravel 10 yêu cầu PHP 8.1+ (nhóm dùng 8.2+); Composer để tải thư viện PHP; MySQL để lưu dữ liệu; Node.js/npm để build giao diện React.
-
-## 4. Cài đặt Backend
-
-### Bước 1. Clone repo và vào thư mục dự án
-
+## 3. Cài đặt Frontend
 ```bash
-git clone https://github.com/buivantin/Do_An_Chuyen_Nganh_Web_TMDT
-cd Do_An_Chuyen_Nganh_Web_TMDT
+cd frontend
+npm install
+npm run dev
