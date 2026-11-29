@@ -135,16 +135,3 @@
 - Tỷ lệ nội dung AI còn giữ lại: 85%
 - Điều học được: AI rất giỏi xử lý các logic liên quan đến routing và state trong React.
 
-### [AI-09] Xử lý xung đột (Conflict) phức tạp khi Merge code tuần cuối
-- Ngày / Người dùng: 28/11/2026 / Bùi Văn Tín
-- Công cụ: ChatGPT
-- Giai đoạn: Quản lý mã nguồn (Git)
-- Task / Commit / PR: Fix conflict `app.jsx`, `routes/api.php` / cf15798 / PR #76
-- Mục đích: Giải quyết xung đột khi gộp code của TV4 (Dashboard), TV2 (Voucher, Order) và code của bản thân (Giỏ hàng, Hồ sơ) vào nhánh develop.
-- Prompt chính: "File app.jsx bị conflict rất nhiều dấu <<<<<<<. Có cách nào để gộp code của nhiều nhánh mà không bị mất tính năng không?"
-- Kết quả AI trả về: Khuyên dùng giao diện Merge Editor của VS Code để dễ nhìn. Hướng dẫn đọc hiểu Current Change (của mình) và Incoming Change (của người khác) để chọn Accept Both hoặc tự chỉnh sửa.
-- Đánh giá: Rất thực tế. AI hướng dẫn cách xử lý conflict an toàn, tránh ghi đè code của đồng đội.
-- Đã chỉnh sửa gì: Mở VS Code, gộp toàn bộ các Route và Import của cả 3 người. Kiểm tra lại từng dòng xem có bị trùng lặp không.
-- Cách kiểm chứng: Chạy `npm run dev` và `php artisan serve`, truy cập vào tất cả các trang (Admin, Giỏ hàng, Trang chủ) để đảm bảo không bị trắng trang hay lỗi 500.
-- Tỷ lệ nội dung AI còn giữ lại: 90%
-- Điều học được: Conflict là cơ hội để rà soát lại code, đảm bảo mọi người đang hiểu đúng cấu trúc dự án.
