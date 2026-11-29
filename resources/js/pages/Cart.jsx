@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import axios from "axios";
 import MainLayout from "../layouts/MainLayout";
 import CartView from "../components/CartView";
 import LoginRequiredModal from "../components/LoginRequiredModal";
 import ConfirmModal from "../components/ConfirmModal";
 import ProductService from "../services/ProductService";
-import { enrichBookWithSampleMeta } from "../data/homeMockData";
 
 function resolveProductImage(item) {
   const raw =
@@ -35,6 +35,7 @@ function resolveProductImage(item) {
   if (
     clean.startsWith("storage/") ||
     clean.startsWith("images/") ||
+    clean.startsWith("imgs/") ||
     clean.startsWith("img/") ||
     clean.startsWith("uploads/") ||
     clean.startsWith("assets/")
@@ -53,16 +54,40 @@ function getFallbackImageUrl(url) {
 }
 
 /**
- * SMART COMPONENT: Tải dữ liệu giỏ hàng, đồng bộ real-time nhiều tab/trình duyệt, chặn số lượng âm
+ * SMART COMPONENT: Tải dữ liệu giỏ hàng thật từ CSDL, đồng bộ real-time nhiều tab/trình duyệt, chặn số lượng âm
  */
 export default function Cart() {
   const [items, setItems] = useState([]);
+  const [dbProductsMap, setDbProductsMap] = useState({});
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [noticeMsg, setNoticeMsg] = useState("");
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [removingItem, setRemovingItem] = useState(null);
+
+  // Tải danh mục sách thật từ CSDL để bổ sung đầy đủ thông tin (NXB, năm XB, số trang, danh mục) nếu API cart trả về rút gọn
+  const loadCatalogMeta = useCallback(async () => {
+    try {
+      const res = await axios.get("/api/products", {
+        params: { per_page: 200 },
+        headers: { Accept: "application/json" },
+      });
+      const payload = res.data?.data;
+      const list = Array.isArray(payload) ? payload : payload?.data || [];
+      if (Array.isArray(list) && list.length > 0) {
+        const mapped = {};
+        list.forEach((book) => {
+          if (book?.id != null) {
+            mapped[String(book.id)] = book;
+          }
+        });
+        setDbProductsMap(mapped);
+      }
+    } catch {
+      // Giữ nguyên dữ liệu từ API giỏ hàng nếu không tải được danh sách bổ sung
+    }
+  }, []);
 
   const loadCart = useCallback(async (silent = false) => {
     const token = localStorage.getItem("token");
@@ -98,6 +123,7 @@ export default function Cart() {
 
   useEffect(() => {
     loadCart(false);
+    loadCatalogMeta();
 
     // 1. Tự động tải lại giỏ hàng khi người dùng đăng nhập qua AuthModal
     const handleUserUpdated = () => {
@@ -144,65 +170,143 @@ export default function Cart() {
       window.removeEventListener("storage", handleStorageChange);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [loadCart]);
+  }, [loadCart, loadCatalogMeta]);
 
-  // Chuẩn hóa & bổ sung đầy đủ thông tin sách cho từng dòng sản phẩm trong giỏ
+  // Chuẩn hóa thông tin sách thật theo đúng cấu trúc bảng products & categories trong CSDL
   const enrichedItems = useMemo(() => {
     return items.map((item) => {
       const productObj = item.product || {};
       const productId = item.product_id || productObj.id || item.id;
+      const dbBook = dbProductsMap[String(productId)] || {};
+
       const cleanTitle = (
         item.name ||
         item.title ||
-        productObj.title ||
         productObj.name ||
+        productObj.title ||
+        dbBook.name ||
+        dbBook.title ||
         "Ấn phẩm BookHouse"
       ).normalize("NFC");
+
       const cleanAuthor = (
         item.author ||
         productObj.author ||
+        dbBook.author ||
         "Đang cập nhật"
       ).normalize("NFC");
 
-      const enrichedBook = enrichBookWithSampleMeta({
-        ...productObj,
-        ...item,
-        id: productId,
-        title: cleanTitle,
-        author: cleanAuthor,
-      });
-
       const categoryName =
-        typeof enrichedBook.category === "object"
-          ? enrichedBook.category?.name
-          : enrichedBook.category;
+        item.category_name ||
+        (typeof item.category === "object" ? item.category?.name : item.category) ||
+        productObj.category_name ||
+        (typeof productObj.category === "object"
+          ? productObj.category?.name
+          : productObj.category) ||
+        dbBook.category_name ||
+        (typeof dbBook.category === "object"
+          ? dbBook.category?.name
+          : dbBook.category) ||
+        "";
 
-      const resolvedImage = resolveProductImage(item);
+      const categoryId =
+        item.category_id ||
+        productObj.category_id ||
+        productObj.category?.id ||
+        dbBook.category_id ||
+        dbBook.category?.id ||
+        "";
+
+      // Tính giá bán thực tế và giá gốc (nếu có giảm giá %) từ CSDL
+      const rawDbPrice = Number(
+        productObj.price ?? dbBook.price ?? item.original_price ?? item.price ?? 0
+      );
+      const discountPercent = Math.min(
+        100,
+        Math.max(
+          0,
+          Number(item.discount ?? productObj.discount ?? dbBook.discount ?? 0)
+        )
+      );
+
+      let effectivePrice = Number(item.price ?? rawDbPrice);
+      let originalPrice = 0;
+
+      if (
+        Number(item.original_price || 0) > 0 &&
+        effectivePrice < Number(item.original_price)
+      ) {
+        originalPrice = Number(item.original_price);
+      } else if (discountPercent > 0 && rawDbPrice > 0) {
+        effectivePrice = Math.round(rawDbPrice * (1 - discountPercent / 100));
+        originalPrice = rawDbPrice;
+      }
+
+      const resolvedImage =
+        resolveProductImage(item) ||
+        resolveProductImage(productObj) ||
+        resolveProductImage(dbBook);
 
       return {
         ...item,
         productId,
         title: cleanTitle,
         author: cleanAuthor,
-        publisher: enrichedBook.publisher || "Đang cập nhật",
-        publishYear: enrichedBook.publish_year || "",
-        coverType: enrichedBook.cover_type || "Bìa mềm",
-        pages: enrichedBook.pages || "",
-        rating: Number(enrichedBook.rating || 0),
-        categoryId: enrichedBook.category_id || "",
-        categoryName: categoryName || "",
-        originalPrice: Number(enrichedBook.original_price || 0),
-        stock: Number(item.stock ?? productObj.stock ?? enrichedBook.stock ?? 0),
+        price: effectivePrice,
+        publisher:
+          item.publisher ||
+          productObj.publisher ||
+          dbBook.publisher ||
+          "Đang cập nhật",
+        publishYear:
+          item.published_year ||
+          item.publish_year ||
+          productObj.published_year ||
+          productObj.publish_year ||
+          dbBook.published_year ||
+          dbBook.publish_year ||
+          "",
+        coverType:
+          item.cover_type ||
+          productObj.cover_type ||
+          dbBook.cover_type ||
+          "",
+        pages:
+          item.page_count ||
+          item.pages ||
+          productObj.page_count ||
+          productObj.pages ||
+          dbBook.page_count ||
+          dbBook.pages ||
+          "",
+        rating: Number(
+          item.rating ??
+            item.average_rating ??
+            productObj.rating ??
+            productObj.average_rating ??
+            productObj.reviews_avg_rating ??
+            dbBook.rating ??
+            dbBook.average_rating ??
+            dbBook.reviews_avg_rating ??
+            0
+        ),
+        categoryId,
+        categoryName,
+        originalPrice,
+        stock: Number(item.stock ?? productObj.stock ?? dbBook.stock ?? 0),
         quantity: Math.max(1, Number(item.quantity || 1)),
         resolvedImage,
         fallbackImage: getFallbackImageUrl(resolvedImage),
       };
     });
-  }, [items]);
+  }, [items, dbProductsMap]);
 
   const totalBooks = useMemo(
     () =>
-      enrichedItems.reduce((sum, item) => sum + Math.max(1, Number(item.quantity || 0)), 0),
+      enrichedItems.reduce(
+        (sum, item) => sum + Math.max(1, Number(item.quantity || 0)),
+        0
+      ),
     [enrichedItems]
   );
 
