@@ -292,6 +292,22 @@ class OrderController extends Controller
                         abort(422, 'Mã giảm giá không tồn tại hoặc đã bị xóa.');
                     }
 
+                    $alreadyUsedInOrders = Order::where('user_id', $user->id)
+                        ->where('voucher_id', $appliedVoucher->id)
+                        ->where('status', '!=', 'cancelled')
+                        ->exists();
+
+                    $alreadyUsedInPivot = Schema::hasTable('user_vouchers')
+                        && DB::table('user_vouchers')
+                            ->where('voucher_id', $appliedVoucher->id)
+                            ->where('user_id', $user->id)
+                            ->whereNotNull('used_at')
+                            ->exists();
+
+                    if ($alreadyUsedInOrders || $alreadyUsedInPivot) {
+                        abort(422, 'Bạn đã sử dụng voucher này rồi.');
+                    }
+
                     $check = $appliedVoucher->validateForUser($user, $subtotal);
                     if (!$check['valid']) {
                         abort(422, $check['message']);

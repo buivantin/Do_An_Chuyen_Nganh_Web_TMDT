@@ -146,6 +146,12 @@ function normalizeUserVoucher(raw) {
       }`
     : `Giảm ${discountValue.toLocaleString("vi-VN")}đ`;
 
+  const isUsed = Boolean(raw?.is_used || raw?.used_at || v.is_used);
+  const serverReason =
+    raw?.reason ||
+    v.reason ||
+    (isUsed ? "Bạn đã sử dụng voucher này rồi." : null);
+
   return {
     id: v.id || raw?.id || v.code,
     code: String(v.code || "VOUCHER").toUpperCase(),
@@ -161,9 +167,9 @@ function normalizeUserVoucher(raw) {
     minOrderValue,
     expiresLabel,
     discountLabel,
-    isUsed: Boolean(raw?.is_used || raw?.used_at || v.is_used),
+    isUsed,
     isExpired: Boolean(v.is_expired ?? isExpiredClient),
-    serverReason: v.reason || null,
+    serverReason,
   };
 }
 
@@ -325,10 +331,12 @@ export default function Checkout() {
   const evaluatedVouchers = useMemo(() => {
     return rawVouchers
       .map(normalizeUserVoucher)
-      .filter((v) => !v.isUsed && !v.isExpired)
+      .filter((v) => !v.isExpired)
       .map((v) => {
-        const isEligible = subtotal >= v.minOrderValue;
-        const missingAmount = Math.max(0, v.minOrderValue - subtotal);
+        const isEligible = !v.isUsed && subtotal >= v.minOrderValue;
+        const missingAmount = v.isUsed
+          ? 0
+          : Math.max(0, v.minOrderValue - subtotal);
         let discountAmount = 0;
 
         if (isEligible) {
@@ -341,14 +349,26 @@ export default function Checkout() {
           }
         }
 
+        const reason = v.isUsed
+          ? v.serverReason || "Bạn đã sử dụng voucher này rồi."
+          : !isEligible
+          ? v.serverReason ||
+            `Mua thêm ${missingAmount.toLocaleString("vi-VN")}đ để áp dụng`
+          : null;
+
         return {
           ...v,
           isEligible,
           missingAmount,
           discountAmount,
+          reason,
+          serverReason: v.isUsed
+            ? v.serverReason || "Bạn đã sử dụng voucher này rồi."
+            : v.serverReason,
         };
       })
       .sort((a, b) => {
+        if (a.isUsed !== b.isUsed) return a.isUsed ? 1 : -1;
         if (a.isEligible !== b.isEligible) return a.isEligible ? -1 : 1;
         if (a.isEligible) return b.discountAmount - a.discountAmount;
         return a.missingAmount - b.missingAmount;
@@ -651,7 +671,7 @@ export default function Checkout() {
         onOpenVoucherModal={() => setVoucherModalOpen(true)}
         onCloseVoucherModal={() => setVoucherModalOpen(false)}
         onApplyVoucher={(voucher) => {
-          if (!voucher?.isEligible) return;
+          if (!voucher?.isEligible || voucher?.isUsed) return;
           setSelectedVoucherId(voucher.id);
           setVoucherModalOpen(false);
         }}
