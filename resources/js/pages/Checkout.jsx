@@ -14,6 +14,7 @@ const CHECKOUT_API_ENDPOINTS = {
   profile: "/api/profile",
   availableVouchers: "/api/vouchers/available",
   orders: "/api/orders",
+  products: "/api/products",
 };
 
 const CHECKOUT_DEFAULTS = {
@@ -87,15 +88,18 @@ function getStoredUser() {
   }
 }
 
-function resolveProductImage(item) {
+function resolveRawImageUrl(item) {
   const raw =
     item?.image ||
     item?.image_path ||
+    item?.image_url ||
     item?.thumbnail ||
     item?.product?.image ||
+    item?.product?.image_path ||
+    item?.product?.thumbnail ||
     "";
   const trimmed = String(raw).trim();
-  if (!trimmed) return CHECKOUT_DEFAULTS.placeholderImage;
+  if (!trimmed) return null;
   if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("data:")) {
     return trimmed;
   }
@@ -105,6 +109,15 @@ function resolveProductImage(item) {
     return `/${clean}`;
   }
   return `/storage/${clean}`;
+}
+
+function resolveProductImage(row, productObj = {}, dbBook = {}) {
+  return (
+    resolveRawImageUrl(row) ||
+    resolveRawImageUrl(productObj) ||
+    resolveRawImageUrl(dbBook) ||
+    CHECKOUT_DEFAULTS.placeholderImage
+  );
 }
 
 function normalizeUserVoucher(raw) {
@@ -253,21 +266,88 @@ export default function Checkout() {
       setLoading(true);
       setVouchersLoading(true);
       try {
-        const [cartItems, profileRes, voucherRes] = await Promise.all([
-          ProductService.getCart(),
-          axios
-            .get(CHECKOUT_API_ENDPOINTS.profile, { headers })
-            .catch(() => null),
-          axios
-            .get(CHECKOUT_API_ENDPOINTS.availableVouchers, { headers })
-            .catch(() => null),
-        ]);
+        const [cartItems, profileRes, voucherRes, productsRes] =
+          await Promise.all([
+            ProductService.getCart(),
+            axios
+              .get(CHECKOUT_API_ENDPOINTS.profile, { headers })
+              .catch(() => null),
+            axios
+              .get(CHECKOUT_API_ENDPOINTS.availableVouchers, { headers })
+              .catch(() => null),
+            axios
+              .get(CHECKOUT_API_ENDPOINTS.products, {
+                params: { per_page: 200 },
+                headers: { Accept: "application/json" },
+              })
+              .catch(() => null),
+          ]);
+
+        // Map thông tin sản phẩm từ CSDL để đồng bộ % giảm giá (discount) với trang Giỏ hàng
+        const prodPayload = productsRes?.data?.data;
+        const prodList = Array.isArray(prodPayload)
+          ? prodPayload
+          : prodPayload?.data || [];
+        const dbProductsMap = {};
+        if (Array.isArray(prodList)) {
+          prodList.forEach((book) => {
+            if (book?.id != null) {
+              dbProductsMap[String(book.id)] = book;
+            }
+          });
+        }
 
         setItems(
-          (Array.isArray(cartItems) ? cartItems : []).map((row) => ({
-            ...row,
-            resolvedImage: resolveProductImage(row),
-          }))
+          (Array.isArray(cartItems) ? cartItems : []).map((row) => {
+            const productObj = row.product || {};
+            const productId = row.product_id || productObj.id || row.id;
+            const dbBook = dbProductsMap[String(productId)] || {};
+
+            const rawDbPrice = Number(
+              productObj.price ??
+                dbBook.price ??
+                row.original_price ??
+                row.price ??
+                0
+            );
+            const discountPercent = Math.min(
+              100,
+              Math.max(
+                0,
+                Number(
+                  row.discount ?? productObj.discount ?? dbBook.discount ?? 0
+                )
+              )
+            );
+
+            let effectivePrice = Number(row.price ?? rawDbPrice);
+            if (
+              Number(row.original_price || 0) > 0 &&
+              effectivePrice < Number(row.original_price)
+            ) {
+              // row.price đã là giá sau giảm
+            } else if (discountPercent > 0 && rawDbPrice > 0) {
+              effectivePrice = Math.round(
+                rawDbPrice * (1 - discountPercent / 100)
+              );
+            }
+
+            return {
+              ...row,
+              name:
+                row.name ||
+                row.title ||
+                productObj.name ||
+                productObj.title ||
+                dbBook.name ||
+                dbBook.title ||
+                "",
+              author:
+                row.author || productObj.author || dbBook.author || "",
+              price: effectivePrice,
+              resolvedImage: resolveProductImage(row, productObj, dbBook),
+            };
+          })
         );
 
         const p =

@@ -48,7 +48,7 @@ const ProductService = {
       total: data.total || data.meta?.total || items.length,
     };
   },
-  // Thêm vào object ProductService trong resources/js/services/ProductService.js
+
   async getById(id) {
     const { data } = await axios.get(`/api/products/${id}`, {
       headers: { Accept: 'application/json' },
@@ -89,15 +89,92 @@ const ProductService = {
 
     return list.map((row) => {
       const product = row.product || row;
+      const basePrice = Number(
+        product.original_price ??
+          row.original_price ??
+          product.price ??
+          row.price ??
+          0
+      );
+      const discountPercent = Math.min(
+        100,
+        Math.max(
+          0,
+          Number(
+            row.discount ??
+              row.discount_percent ??
+              product.discount ??
+              product.discount_percent ??
+              0
+          )
+        )
+      );
+
+      const explicitSalePrice = Number(
+        row.final_price ??
+          row.sale_price ??
+          row.discounted_price ??
+          product.final_price ??
+          product.sale_price ??
+          0
+      );
+
+      let finalPrice =
+        explicitSalePrice > 0
+          ? explicitSalePrice
+          : Number(row.price ?? product.price ?? basePrice);
+
+      if (discountPercent > 0 && basePrice > 0 && finalPrice >= basePrice) {
+        finalPrice = Math.round(basePrice * (1 - discountPercent / 100));
+      }
+
+      const originalPrice =
+        basePrice > finalPrice
+          ? basePrice
+          : Number(row.original_price ?? product.original_price ?? 0);
+
       return {
+        ...row,
+        product: row.product || null,
         id: row.id,
         product_id: row.product_id ?? product.id,
         quantity: Number(row.quantity || 1),
-        name: product.name || product.title || "",
-        author: product.author || "Đang cập nhật",
-        price: Number(row.price ?? product.price ?? 0),
-        stock: Number(product.stock ?? 0),
-        image: product.image || product.thumbnail || "",
+        name: product.name || product.title || row.name || row.title || "",
+        author: product.author || row.author || "Đang cập nhật",
+        publisher: product.publisher || row.publisher || "",
+        published_year:
+          product.published_year ||
+          product.publish_year ||
+          row.published_year ||
+          "",
+        cover_type: product.cover_type || row.cover_type || "",
+        page_count:
+          product.page_count ||
+          product.pages ||
+          row.page_count ||
+          row.pages ||
+          "",
+        rating: Number(
+          product.rating ?? product.average_rating ?? row.rating ?? 0
+        ),
+        category: product.category ?? row.category ?? null,
+        category_id:
+          product.category_id ?? product.category?.id ?? row.category_id ?? "",
+        category_name:
+          product.category_name ??
+          product.category?.name ??
+          row.category_name ??
+          "",
+        price: finalPrice,
+        original_price: originalPrice,
+        discount: discountPercent,
+        stock: Number(product.stock ?? row.stock ?? 0),
+        image:
+          product.image ||
+          product.image_path ||
+          product.thumbnail ||
+          row.image ||
+          "",
       };
     });
   },
@@ -127,6 +204,5 @@ const ProductService = {
     return data;
   },
 };
-
 
 export default ProductService;

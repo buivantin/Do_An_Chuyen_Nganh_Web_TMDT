@@ -3,6 +3,7 @@
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\Auth\LoginController;
 
@@ -71,7 +72,7 @@ Route::middleware('auth:sanctum')->group(function () {
 Route::middleware(['auth:sanctum', 'admin'])->prefix('admin')->group(function () {
     Route::get('/', fn () => response()->json(['message' => 'Chào mừng Admin']));
 
-// Thống kê Dashboard & Quản lý đánh giá
+    // Thống kê Dashboard & Quản lý đánh giá
     Route::get('/dashboard', function (Request $request) {
         $startDate = $request->query('start_date');
         $endDate = $request->query('end_date');
@@ -98,7 +99,7 @@ Route::middleware(['auth:sanctum', 'admin'])->prefix('admin')->group(function ()
             'new_in_period' => $newInPeriodBooks,
         ];
 
-    $orders = DB::table('orders')
+        $orders = DB::table('orders')
             ->when($startDate && $endDate, function ($query) use ($startDate, $endDate) {
                 $query->whereDate('created_at', '>=', $startDate)
                       ->whereDate('created_at', '<=', $endDate);
@@ -203,11 +204,66 @@ Route::middleware(['auth:sanctum', 'admin'])->prefix('admin')->group(function ()
             'updated_at' => now(),
         ]);
 
+        // Đồng bộ lại điểm sao trung bình & lượt đánh giá hiển thị của sản phẩm
+        $hasRatingCol = Schema::hasColumn('products', 'rating');
+        $hasCountCol = Schema::hasColumn('products', 'reviews_count');
+
+        if ($hasRatingCol || $hasCountCol) {
+            $visibleStats = DB::table('reviews')
+                ->where('product_id', $review->product_id)
+                ->when(Schema::hasColumn('reviews', 'status'), function ($q) {
+                    $q->where(function ($sub) {
+                        $sub->where('status', 'visible')->orWhereNull('status');
+                    });
+                })
+                ->selectRaw('COUNT(*) as total, ROUND(COALESCE(AVG(rating), 0), 1) as avg_rating')
+                ->first();
+
+            $updates = [];
+            if ($hasRatingCol) {
+                $updates['rating'] = (float) ($visibleStats->avg_rating ?? 0);
+            }
+            if ($hasCountCol) {
+                $updates['reviews_count'] = (int) ($visibleStats->total ?? 0);
+            }
+
+            DB::table('products')->where('id', $review->product_id)->update($updates);
+        }
+
         return response()->json(['status' => $newStatus]);
     });
 
     Route::delete('/reviews/{id}', function ($id) {
+        $review = DB::table('reviews')->where('id', $id)->first();
         DB::table('reviews')->where('id', $id)->delete();
+
+        if ($review) {
+            $hasRatingCol = Schema::hasColumn('products', 'rating');
+            $hasCountCol = Schema::hasColumn('products', 'reviews_count');
+
+            if ($hasRatingCol || $hasCountCol) {
+                $visibleStats = DB::table('reviews')
+                    ->where('product_id', $review->product_id)
+                    ->when(Schema::hasColumn('reviews', 'status'), function ($q) {
+                        $q->where(function ($sub) {
+                            $sub->where('status', 'visible')->orWhereNull('status');
+                        });
+                    })
+                    ->selectRaw('COUNT(*) as total, ROUND(COALESCE(AVG(rating), 0), 1) as avg_rating')
+                    ->first();
+
+                $updates = [];
+                if ($hasRatingCol) {
+                    $updates['rating'] = (float) ($visibleStats->avg_rating ?? 0);
+                }
+                if ($hasCountCol) {
+                    $updates['reviews_count'] = (int) ($visibleStats->total ?? 0);
+                }
+
+                DB::table('products')->where('id', $review->product_id)->update($updates);
+            }
+        }
+
         return response()->json(['message' => 'Đã xóa đánh giá']);
     });
 

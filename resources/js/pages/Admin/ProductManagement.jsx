@@ -974,25 +974,25 @@ export default function ProductManagement() {
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-center whitespace-nowrap w-44">
-                        <div className="inline-flex items-center justify-center gap-1.5">
+                        <div className="inline-flex items-center justify-center gap-2">
                           <button
                             type="button"
                             onClick={() => handleEdit(p)}
-                            className="px-2.5 py-1 rounded-md bg-white hover:bg-stone-50 border border-stone-200 text-stone-700 text-xs font-medium transition cursor-pointer"
+                            className="px-3 py-1.5 rounded-xl bg-[#FAF6F0] hover:bg-[#F5EDE2] border border-[#E5D5BE] text-[#9A5B13] text-xs font-bold transition cursor-pointer"
                           >
                             {stockNum <=5 ? "Nhập / Sửa" : "Sửa"}
                           </button>
                           <button
                             type="button"
                             onClick={() => requestToggleStatus(p)}
-                            className="px-2.5 py-1 rounded-md bg-white hover:bg-stone-50 border border-stone-200 text-[#9A5B13] text-xs font-medium transition cursor-pointer"
+                            className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200/80 border border-stone-200 text-stone-700 text-xs font-bold transition cursor-pointer"
                           >
                             {p.status === "active" ? "Ẩn" : "Hiện"}
                           </button>
                           <button
                             type="button"
                             onClick={() => requestDeleteProduct(p)}
-                            className="px-2.5 py-1 rounded-md bg-white hover:bg-red-50/70 border border-red-200/80 text-red-600 text-xs font-medium transition cursor-pointer"
+                            className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-bold transition cursor-pointer"
                           >
                             Xóa
                           </button>
