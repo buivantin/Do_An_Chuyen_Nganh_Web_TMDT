@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use App\Models\Product;
 use App\Models\User;
 use App\Models\Review;
 use App\Models\Voucher;
@@ -14,6 +15,32 @@ use Illuminate\Support\Facades\Schema;
 class OrderController extends Controller
 {
     /**
+     * Quy đổi mốc chi tiêu tích lũy sang cấp bậc thành viên (khớp 100% với Frontend UserManagement.jsx):
+     * - Cấp 1 (Mầm Sách): < 300.000đ
+     * - Cấp 2 (Người Đọc): >= 300.000đ
+     * - Cấp 3 (Tri Thức): >= 800.000đ
+     * - Cấp 4 (Học Giả): >= 1.800.000đ
+     * - Cấp 5 (Đại Sứ Tri Thức): >= 3.500.000đ
+     */
+    private function calculateTierBySpent(float $totalSpent): int
+    {
+        if ($totalSpent >= 3500000) {
+            return 5; // Đại Sứ Tri Thức
+        }
+        if ($totalSpent >= 1800000) {
+            return 4; // Học Giả
+        }
+        if ($totalSpent >= 800000) {
+            return 3; // Tri Thức
+        }
+        if ($totalSpent >= 300000) {
+            return 2; // Người Đọc
+        }
+
+        return 1; // Mầm Sách
+    }
+
+    /**
      * Hoàn trả lượt sử dụng voucher khi đơn hàng bị hủy
      */
     private function releaseOrderVoucher(Order $order): void
@@ -22,7 +49,7 @@ class OrderController extends Controller
             return;
         }
 
-        $voucher = Voucher::find($order->voucher_id);
+        $voucher = Voucher::lockForUpdate()->find($order->voucher_id);
         if (!$voucher) {
             return;
         }
@@ -48,29 +75,42 @@ class OrderController extends Controller
             return;
         }
 
-        $user = User::find($order->user_id);
+        $user = User::lockForUpdate()->find($order->user_id);
         if (!$user || $user->role === 'admin') {
             return;
         }
 
         $orderNetAmount = max(0, (float) $order->total_amount - (float) ($order->shipping_fee ?? 0));
         $newTotalSpent = (float) $user->total_spent + $orderNetAmount;
-
-        // Xác định cấp bậc theo mốc chi tiêu tích lũy (1 -> 5)
-        $newTier = 1;
-        if ($newTotalSpent >= 10000000) {
-            $newTier = 5; // Đại Sứ Tri Thức
-        } elseif ($newTotalSpent >= 5000000) {
-            $newTier = 4; // Tri Kỷ Sách
-        } elseif ($newTotalSpent >= 2000000) {
-            $newTier = 3; // Độc Giả Thân Thiết
-        } elseif ($newTotalSpent >= 500000) {
-            $newTier = 2; // Bạn Đọc Tích Cực
-        }
+        $newTier = $this->calculateTierBySpent($newTotalSpent);
 
         $user->update([
             'total_spent'     => $newTotalSpent,
             'membership_tier' => max((int) $user->membership_tier, $newTier),
+        ]);
+    }
+
+    /**
+     * Hoàn trừ chi tiêu tích lũy & cập nhật lại cấp bậc khi đơn đã hoàn thành bị trả hàng (returned)
+     */
+    private function revertUserMembershipOnReturned(Order $order): void
+    {
+        if (!$order->user_id || !Schema::hasColumn('users', 'total_spent')) {
+            return;
+        }
+
+        $user = User::lockForUpdate()->find($order->user_id);
+        if (!$user || $user->role === 'admin') {
+            return;
+        }
+
+        $orderNetAmount = max(0, (float) $order->total_amount - (float) ($order->shipping_fee ?? 0));
+        $newTotalSpent = max(0, (float) $user->total_spent - $orderNetAmount);
+        $recalculatedTier = $this->calculateTierBySpent($newTotalSpent);
+
+        $user->update([
+            'total_spent'     => $newTotalSpent,
+            'membership_tier' => $recalculatedTier,
         ]);
     }
 
@@ -94,12 +134,25 @@ class OrderController extends Controller
                 ->get();
 
             foreach ($ordersToComplete as $deliveredOrder) {
-                $completeData = ['status' => 'completed'];
-                if (Schema::hasColumn('orders', 'completed_at')) {
-                    $completeData['completed_at'] = Carbon::now();
-                }
-                $deliveredOrder->update($completeData);
-                $this->syncUserMembershipOnCompleted($deliveredOrder);
+                DB::transaction(function () use ($deliveredOrder) {
+                    $lockedOrder = Order::lockForUpdate()->find($deliveredOrder->id);
+                    if (!$lockedOrder || $lockedOrder->status !== 'delivered') {
+                        return;
+                    }
+
+                    $wasAlreadyCompleted = Schema::hasColumn('orders', 'completed_at')
+                        && !empty($lockedOrder->completed_at);
+
+                    $completeData = ['status' => 'completed'];
+                    if (Schema::hasColumn('orders', 'completed_at')) {
+                        $completeData['completed_at'] = Carbon::now();
+                    }
+                    $lockedOrder->update($completeData);
+
+                    if (!$wasAlreadyCompleted) {
+                        $this->syncUserMembershipOnCompleted($lockedOrder);
+                    }
+                });
             }
         }
 
@@ -112,9 +165,14 @@ class OrderController extends Controller
 
         foreach ($expiredPendingOrders as $order) {
             DB::transaction(function () use ($order) {
-                foreach ($order->items as $item) {
+                $lockedOrder = Order::with('items')->lockForUpdate()->find($order->id);
+                if (!$lockedOrder || $lockedOrder->status !== 'pending') {
+                    return;
+                }
+
+                foreach ($lockedOrder->items as $item) {
                     $existingCart = DB::table('cart_items')
-                        ->where('user_id', $order->user_id)
+                        ->where('user_id', $lockedOrder->user_id)
                         ->where('product_id', $item->product_id)
                         ->first();
 
@@ -124,7 +182,7 @@ class OrderController extends Controller
                             ->increment('quantity', $item->quantity);
                     } else {
                         DB::table('cart_items')->insert([
-                            'user_id' => $order->user_id,
+                            'user_id' => $lockedOrder->user_id,
                             'product_id' => $item->product_id,
                             'quantity' => $item->quantity,
                             'created_at' => now(),
@@ -133,12 +191,12 @@ class OrderController extends Controller
                     }
                 }
 
-                $this->releaseOrderVoucher($order);
+                $this->releaseOrderVoucher($lockedOrder);
 
                 $expireMessage = '[Hệ thống] Đơn hàng chưa được xử lý trong vòng 5 ngày nên đã tự động hủy và trả sản phẩm về giỏ hàng của bạn.';
-                $newNote = trim(($order->note ? $order->note . ' | ' : '') . $expireMessage);
+                $newNote = trim(($lockedOrder->note ? $lockedOrder->note . ' | ' : '') . $expireMessage);
 
-                $order->update([
+                $lockedOrder->update([
                     'status' => 'cancelled',
                     'note' => $newNote,
                 ]);
@@ -197,7 +255,11 @@ class OrderController extends Controller
         }
 
         $subtotal = (float) $cartItems->sum(fn ($i) => $i->price * $i->quantity);
-        $shippingFee = max(0, (float) $request->input('shipping_fee', 0));
+
+        // Tự tính phí vận chuyển trên Server theo phương thức giao hàng (chống sửa F12)
+        $shippingMethod = (string) $request->input('shipping_method', 'standard');
+        $shippingFee = $shippingMethod === 'express' ? 35000.0 : 0.0;
+
         $voucherIdInput = $request->input('voucher_id');
         $voucherCodeInput = trim((string) ($request->input('voucher_code') ?? $request->input('code') ?? ''));
 
@@ -261,8 +323,8 @@ class OrderController extends Controller
 
                 $order = Order::create($orderData);
 
-                if (Schema::hasColumn('orders', 'order_code') && empty($order->order_code)) {
-                    $order->order_code = 'DH' . str_pad((string) $order->id, 4, '0', STR_PAD_LEFT);
+                if (Schema::hasColumn('orders', 'order_code') && empty($order->getRawOriginal('order_code'))) {
+                    $order->order_code = '#MS' . str_pad((string) $order->id, 4, '0', STR_PAD_LEFT);
                     $order->save();
                 }
 
@@ -311,6 +373,8 @@ class OrderController extends Controller
      */
     public function index(Request $request)
     {
+        $this->runScheduledOrderChecks();
+
         $user = $request->user();
 
         $orders = Order::with(['items.product'])
@@ -357,22 +421,30 @@ class OrderController extends Controller
      */
     public function cancel(Request $request, $id)
     {
-        $order = Order::where('user_id', $request->user()->id)->findOrFail($id);
+        try {
+            $order = DB::transaction(function () use ($request, $id) {
+                $order = Order::where('user_id', $request->user()->id)
+                    ->lockForUpdate()
+                    ->findOrFail($id);
 
-        if ($order->status !== 'pending') {
+                if ($order->status !== 'pending') {
+                    abort(422, 'Chỉ có thể hủy đơn hàng khi đang ở trạng thái Chờ xác nhận.');
+                }
+
+                $this->releaseOrderVoucher($order);
+                $order->update(['status' => 'cancelled']);
+
+                return $order->fresh(['items.product']);
+            });
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
             return response()->json([
-                'message' => 'Chỉ có thể hủy đơn hàng khi đang ở trạng thái Chờ xác nhận.',
-            ], 422);
+                'message' => $e->getMessage(),
+            ], $e->getStatusCode());
         }
-
-        DB::transaction(function () use ($order) {
-            $this->releaseOrderVoucher($order);
-            $order->update(['status' => 'cancelled']);
-        });
 
         return response()->json([
             'message' => 'Đã hủy đơn hàng thành công.',
-            'data' => $order->fresh(['items.product']),
+            'data' => $order,
         ]);
     }
 
@@ -445,25 +517,41 @@ class OrderController extends Controller
      */
     public function confirmCompleted(Request $request, $id)
     {
-        $order = Order::where('user_id', $request->user()->id)->findOrFail($id);
+        try {
+            $order = DB::transaction(function () use ($request, $id) {
+                $order = Order::where('user_id', $request->user()->id)
+                    ->lockForUpdate()
+                    ->findOrFail($id);
 
-        if ($order->status !== 'delivered') {
+                if ($order->status !== 'delivered') {
+                    abort(422, 'Đơn hàng không ở trạng thái chờ xác nhận hoàn thành.');
+                }
+
+                $wasAlreadyCompleted = Schema::hasColumn('orders', 'completed_at')
+                    && !empty($order->completed_at);
+
+                $updateData = ['status' => 'completed'];
+                if (Schema::hasColumn('orders', 'completed_at')) {
+                    $updateData['completed_at'] = Carbon::now();
+                }
+
+                $order->update($updateData);
+
+                if (!$wasAlreadyCompleted) {
+                    $this->syncUserMembershipOnCompleted($order);
+                }
+
+                return $order->fresh(['items.product']);
+            });
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
             return response()->json([
-                'message' => 'Đơn hàng không ở trạng thái chờ xác nhận hoàn thành.',
-            ], 422);
+                'message' => $e->getMessage(),
+            ], $e->getStatusCode());
         }
-
-        $updateData = ['status' => 'completed'];
-        if (Schema::hasColumn('orders', 'completed_at')) {
-            $updateData['completed_at'] = Carbon::now();
-        }
-
-        $order->update($updateData);
-        $this->syncUserMembershipOnCompleted($order);
 
         return response()->json([
             'message' => 'Cảm ơn bạn đã xác nhận hoàn thành đơn hàng!',
-            'data' => $order->fresh(['items.product']),
+            'data' => $order,
         ]);
     }
 
@@ -558,100 +646,160 @@ class OrderController extends Controller
      */
     public function updateStatus(Request $request, $id)
     {
-        $order = Order::with('items.product')->findOrFail($id);
-        $oldStatus = $order->status;
-        $newStatus = $request->input('status');
+        $allowedStatuses = [
+            'pending',
+            'processing',
+            'shipping',
+            'delivered',
+            'completed',
+            'return_requested',
+            'returned',
+            'cancelled',
+        ];
 
-        $isStockDeductedOld = !in_array($oldStatus, ['pending', 'cancelled', 'returned'], true);
-        $isStockDeductedNew = !in_array($newStatus, ['pending', 'cancelled', 'returned'], true);
-
-        // Khi Admin xác nhận đơn từ pending -> trừ tồn kho
-        if (!$isStockDeductedOld && $isStockDeductedNew) {
-            foreach ($order->items as $item) {
-                if (!$item->product || $item->product->stock < $item->quantity) {
-                    $name = $item->product->name ?? "Sản phẩm #{$item->product_id}";
-                    $remain = $item->product->stock ?? 0;
-                    return response()->json([
-                        'message' => "Không thể xác nhận đơn vì ấn phẩm \"{$name}\" chỉ còn {$remain} cuốn trong kho.",
-                    ], 422);
-                }
-            }
-        }
-
-        // Khi Admin nhấn "Xác nhận đã giao" từ trạng thái đang giao -> lưu delivered_at để bắt đầu đếm 3 ngày
-        if ($newStatus === 'completed' && $oldStatus === 'shipping') {
-            $updateDelivered = ['status' => 'delivered'];
-            if (Schema::hasColumn('orders', 'delivered_at')) {
-                $updateDelivered['delivered_at'] = Carbon::now();
-            }
-            $order->update($updateDelivered);
-
+        $newStatus = (string) $request->input('status');
+        if (!in_array($newStatus, $allowedStatuses, true)) {
             return response()->json([
-                'message' => 'Đã xác nhận giao hàng! Đơn sẽ tự động hoàn thành sau 3 ngày nếu khách không yêu cầu hoàn đơn.',
-                'data' => $order,
-            ]);
+                'message' => 'Trạng thái đơn hàng không hợp lệ.',
+            ], 422);
         }
 
-        $updateData = ['status' => $newStatus];
+        try {
+            $result = DB::transaction(function () use ($request, $id, $newStatus) {
+                $order = Order::with('items')->lockForUpdate()->findOrFail($id);
+                $oldStatus = $order->status;
 
-        if ($newStatus === 'shipping') {
-            if (Schema::hasColumn('orders', 'shipping_provider')) {
-                $updateData['shipping_provider'] = $request->input('shipping_provider');
-            }
-            if (Schema::hasColumn('orders', 'tracking_code')) {
-                $updateData['tracking_code'] = $request->input('tracking_code');
-            }
-            if (Schema::hasColumn('orders', 'shipper_info')) {
-                $updateData['shipper_info'] = $request->input('shipper_info');
-            }
-            if (Schema::hasColumn('orders', 'delivery_note')) {
-                $updateData['delivery_note'] = $request->input('delivery_note');
-            }
-        }
+                if (in_array($oldStatus, ['cancelled', 'returned'], true) && $newStatus !== $oldStatus) {
+                    abort(422, 'Đơn hàng đã ở trạng thái kết thúc, không thể thay đổi trạng thái.');
+                }
 
-        if ($request->filled('admin_return_note') && Schema::hasColumn('orders', 'admin_return_note')) {
-            $updateData['admin_return_note'] = $request->input('admin_return_note');
-        }
+                $isStockDeductedOld = !in_array($oldStatus, ['pending', 'cancelled', 'returned'], true);
+                $isStockDeductedNew = !in_array($newStatus, ['pending', 'cancelled', 'returned'], true);
 
-        if ($newStatus === 'completed' && Schema::hasColumn('orders', 'completed_at')) {
-            $updateData['completed_at'] = Carbon::now();
-        }
+                // Khóa dòng sản phẩm trong kho để chống âm kho khi nhiều Admin duyệt đơn cùng lúc
+                $productIds = $order->items->pluck('product_id')->filter()->unique()->values();
+                $lockedProducts = $productIds->isNotEmpty()
+                    ? Product::whereIn('id', $productIds)->lockForUpdate()->get()->keyBy('id')
+                    : collect();
 
-        DB::transaction(function () use ($order, $updateData, $oldStatus, $newStatus, $isStockDeductedOld, $isStockDeductedNew) {
-            // 1. Trừ tồn kho khi Admin xác nhận đơn (từ pending -> processing/shipping/completed)
-            if (!$isStockDeductedOld && $isStockDeductedNew) {
-                foreach ($order->items as $item) {
-                    if ($item->product) {
-                        $item->product->decrement('stock', $item->quantity);
+                // 1. Kiểm tra & trừ tồn kho khi Admin xác nhận đơn (từ pending -> processing/shipping/completed)
+                if (!$isStockDeductedOld && $isStockDeductedNew) {
+                    foreach ($order->items as $item) {
+                        $product = $lockedProducts->get($item->product_id);
+                        if (!$product || $product->stock < $item->quantity) {
+                            $name = $product->name ?? "Sản phẩm #{$item->product_id}";
+                            $remain = $product->stock ?? 0;
+                            abort(422, "Không thể xác nhận đơn vì ấn phẩm \"{$name}\" chỉ còn {$remain} cuốn trong kho.");
+                        }
+                    }
+
+                    foreach ($order->items as $item) {
+                        $product = $lockedProducts->get($item->product_id);
+                        if ($product) {
+                            $product->decrement('stock', $item->quantity);
+                        }
                     }
                 }
-            }
 
-            // 2. Hoàn lại tồn kho nếu đơn đã được xác nhận trước đó nhưng bị Hủy hoặc Chấp nhận hoàn đơn
-            if ($isStockDeductedOld && !$isStockDeductedNew) {
-                foreach ($order->items as $item) {
-                    if ($item->product) {
-                        $item->product->increment('stock', $item->quantity);
+                // 2. Hoàn lại tồn kho nếu đơn đã trừ kho trước đó nhưng bị Hủy hoặc Chấp nhận hoàn đơn
+                if ($isStockDeductedOld && !$isStockDeductedNew) {
+                    foreach ($order->items as $item) {
+                        $product = $lockedProducts->get($item->product_id);
+                        if ($product) {
+                            $product->increment('stock', $item->quantity);
+                        }
                     }
                 }
-            }
 
-            // 3. Hoàn lại lượt dùng voucher nếu đơn bị hủy
-            if ($oldStatus !== 'cancelled' && $newStatus === 'cancelled') {
-                $this->releaseOrderVoucher($order);
-            }
+                // 3. Khi Admin nhấn "Đã giao" từ trạng thái đang giao -> lưu delivered_at để bắt đầu đếm 3 ngày
+                if ($newStatus === 'completed' && $oldStatus === 'shipping') {
+                    $updateDelivered = ['status' => 'delivered'];
+                    if (Schema::hasColumn('orders', 'delivered_at')) {
+                        $updateDelivered['delivered_at'] = Carbon::now();
+                    }
+                    if ($request->filled('shipping_provider') && Schema::hasColumn('orders', 'shipping_provider')) {
+                        $updateDelivered['shipping_provider'] = $request->input('shipping_provider');
+                    }
+                    if ($request->filled('tracking_code') && Schema::hasColumn('orders', 'tracking_code')) {
+                        $updateDelivered['tracking_code'] = $request->input('tracking_code');
+                    }
+                    if ($request->filled('shipper_info') && Schema::hasColumn('orders', 'shipper_info')) {
+                        $updateDelivered['shipper_info'] = $request->input('shipper_info');
+                    }
+                    if ($request->filled('delivery_note') && Schema::hasColumn('orders', 'delivery_note')) {
+                        $updateDelivered['delivery_note'] = $request->input('delivery_note');
+                    }
 
-            $order->update($updateData);
+                    $order->update($updateDelivered);
 
-            // 4. Cộng dồn chi tiêu & thăng hạng thành viên khi đơn chuyển sang hoàn thành
-            if ($oldStatus !== 'completed' && $newStatus === 'completed') {
-                $this->syncUserMembershipOnCompleted($order);
-            }
-        });
+                    return [
+                        'message' => 'Đã xác nhận giao hàng! Đơn sẽ tự động hoàn thành sau 3 ngày nếu khách không yêu cầu hoàn đơn.',
+                        'order' => $order->fresh(['user', 'items.product']),
+                    ];
+                }
+
+                $updateData = ['status' => $newStatus];
+
+                // Lưu thông tin bàn giao vận chuyển (hỗ trợ cả khi chuyển sang shipping hoặc chốt completed trực tiếp)
+                if (in_array($newStatus, ['shipping', 'delivered', 'completed'], true)) {
+                    if ($request->filled('shipping_provider') && Schema::hasColumn('orders', 'shipping_provider')) {
+                        $updateData['shipping_provider'] = $request->input('shipping_provider');
+                    }
+                    if ($request->filled('tracking_code') && Schema::hasColumn('orders', 'tracking_code')) {
+                        $updateData['tracking_code'] = $request->input('tracking_code');
+                    }
+                    if ($request->filled('shipper_info') && Schema::hasColumn('orders', 'shipper_info')) {
+                        $updateData['shipper_info'] = $request->input('shipper_info');
+                    }
+                    if ($request->filled('delivery_note') && Schema::hasColumn('orders', 'delivery_note')) {
+                        $updateData['delivery_note'] = $request->input('delivery_note');
+                    }
+                }
+
+                if ($request->filled('admin_return_note') && Schema::hasColumn('orders', 'admin_return_note')) {
+                    $updateData['admin_return_note'] = $request->input('admin_return_note');
+                }
+
+                $wasAlreadyCompleted = $oldStatus === 'completed'
+                    || (Schema::hasColumn('orders', 'completed_at') && !empty($order->completed_at));
+
+                // 4. Hoàn lại lượt dùng voucher nếu đơn bị hủy
+                if ($oldStatus !== 'cancelled' && $newStatus === 'cancelled') {
+                    $this->releaseOrderVoucher($order);
+                }
+
+                // 5. Hoàn trừ chi tiêu & cập nhật lại cấp bậc nếu đơn đã hoàn thành bị duyệt hoàn đơn
+                if ($newStatus === 'returned' && $wasAlreadyCompleted) {
+                    $this->revertUserMembershipOnReturned($order);
+                    if (Schema::hasColumn('orders', 'completed_at')) {
+                        $updateData['completed_at'] = null;
+                    }
+                }
+
+                // 6. Cộng dồn chi tiêu & thăng hạng thành viên khi đơn chuyển sang hoàn thành lần đầu
+                if ($newStatus === 'completed' && !$wasAlreadyCompleted) {
+                    if (Schema::hasColumn('orders', 'completed_at')) {
+                        $updateData['completed_at'] = Carbon::now();
+                    }
+                    $this->syncUserMembershipOnCompleted($order);
+                }
+
+                $order->update($updateData);
+
+                return [
+                    'message' => 'Cập nhật trạng thái đơn hàng thành công.',
+                    'order' => $order->fresh(['user', 'items.product']),
+                ];
+            });
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], $e->getStatusCode());
+        }
 
         return response()->json([
-            'message' => 'Cập nhật trạng thái đơn hàng thành công.',
-            'data' => $order,
+            'message' => $result['message'],
+            'data' => $result['order'],
         ]);
     }
 }

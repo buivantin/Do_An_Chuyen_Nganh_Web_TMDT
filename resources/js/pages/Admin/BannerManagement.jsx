@@ -151,7 +151,9 @@ export const BannerManagementView = memo(function BannerManagementView({
                 <th className="py-3.5 px-4">Tiêu đề &amp; Nội dung quảng cáo</th>
                 <th className="py-3.5 px-4">Sách &amp; Danh mục</th>
                 <th className="py-3.5 px-4 text-center">Trạng thái</th>
-                <th className="py-3.5 px-4 text-right">Thao tác</th>
+                <th className="py-3.5 px-4 text-center whitespace-nowrap">
+                  Thao tác
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 text-sm">
@@ -240,8 +242,8 @@ export const BannerManagementView = memo(function BannerManagementView({
                           {!isHidden ? "Hiển thị" : "Đang ẩn"}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1.5">
+                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                        <div className="inline-flex items-center justify-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => onEdit?.(item)}
@@ -252,7 +254,7 @@ export const BannerManagementView = memo(function BannerManagementView({
                           <button
                             type="button"
                             onClick={() => onRequestToggleStatus?.(item)}
-                            className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold transition cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 border border-stone-200/80 text-stone-700 text-xs font-semibold transition cursor-pointer"
                           >
                             {!isHidden ? "Ẩn" : "Hiện"}
                           </button>
@@ -579,13 +581,13 @@ export default function BannerManagement() {
   }, [form.book_id, form.category_name, bookOptions]);
 
   const sortOrderOptions = useMemo(() => {
-  const maxOrder = Math.max(1, editingId ? banners.length : banners.length + 1);
-  return Array.from({ length: maxOrder + 1 }, (_, i) => ({
-    value: i,
-    label: i === 0 ? "0 — Ưu tiên đầu tiên" : `Vị trí số ${i}`,
-    sortKey: i,
-  }));
-}, [banners.length, editingId]);
+    const maxOrder = Math.max(1, editingId ? banners.length : banners.length + 1);
+    return Array.from({ length: maxOrder + 1 }, (_, i) => ({
+      value: i,
+      label: i === 0 ? "0 — Ưu tiên đầu tiên" : `Vị trí số ${i}`,
+      sortKey: i,
+    }));
+  }, [banners.length, editingId]);
 
   const filteredBanners = useMemo(() => {
     const kw = searchQuery.trim().toLowerCase();

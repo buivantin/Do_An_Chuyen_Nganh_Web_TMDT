@@ -137,3 +137,25 @@
 | **TC-NFR-02** | NFR-01 | Chống XSS & CSRF | Nhập mã `<script>alert('XSS')</script>` vào ô *Nhận xét đánh giá* hoặc *Họ tên*; gửi form thiếu `@csrf` token. | Dữ liệu hiển thị dưới dạng văn bản thuần (được escape), không chạy mã JS; form thiếu CSRF bị chặn (419). | *(Chờ test)* |
 | **TC-NFR-03** | NFR-02 | Bảo mật tệp cấu hình | Kiểm tra file `.gitignore` và lịch sử commit trên GitHub. | Tệp `.env` chứa thông tin kết nối CSDL/khóa bí mật được loại trừ hoàn toàn khỏi repository. | *(Chờ test)* |
 | **TC-NFR-04** | NFR-04 | Giao diện Responsive | Mở DevTools kiểm tra giao diện trang chủ, danh sách sách, giỏ hàng và thanh toán ở 2 độ phân giải `360px` (Mobile) và `1366px` (Desktop). | Bố cục hiển thị cân đối, không vỡ khung, không tràn ngang, các nút bấm thao tác dễ dàng trên cả 2 kích thước. | *(Chờ test)* |
+
+## PHẦN 5: KIỂM THỬ TỰ ĐỘNG (UNIT & FEATURE TEST - PHPUNIT)
+
+- **Công cụ thực thi:** PHPUnit (`php artisan test`)
+- **Tổng số test case tự động:** 12 tests (4 Unit Tests & 8 Feature Tests — 37 assertions)
+- **Thời gian thực thi:** `2.11s`
+- **Kết quả tổng hợp:** **12/12 PASSED**
+
+| ID | File kiểm thử (`tests/`) | Tên kịch bản kiểm thử (Test Method) | TC / Yêu cầu liên quan | Thời gian | Kết quả thực tế |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **UT-01** | `Unit\AuthServiceTest` | `dang ky email trung bi tu choi` | TC-04-02 | `1.63s` | **Pass** |
+| **UT-02** | `Unit\AuthServiceTest` | `dang nhap tai khoan bi khoa bi tu choi` | TC-04-06 | `0.03s` | **Pass** |
+| **UT-03** | `Unit\CategoryServiceTest` | `cannot delete category that has products` | TC-11-03 | `0.03s` | **Pass** |
+| **UT-04** | `Unit\CategoryServiceTest` | `can delete empty category` | TM-11 | `0.02s` | **Pass** |
+| **FT-01** | `Feature\OrderOwnershipTest` | `chua dang nhap bi chan` | TM-07, NFR-01 | `0.04s` | **Pass** |
+| **FT-02** | `Feature\OrderOwnershipTest` | `xem duoc don cua chinh minh` | TC-07-01 | `0.04s` | **Pass** |
+| **FT-03** | `Feature\OrderOwnershipTest` | `doi id tren url sang don nguoi khac bi chan` | TC-07-04 | `0.03s` | **Pass** |
+| **FT-04** | `Feature\OrderOwnershipTest` | `danh sach chi chua don cua minh` | TC-07-01 | `0.04s` | **Pass** |
+| **FT-05** | `Feature\OrderServiceTest` | `dat hang thanh cong` | TC-06-01 | `0.04s` | **Pass** |
+| **FT-06** | `Feature\OrderServiceTest` | `dat hang vuot ton kho bi tu choi` | TC-05-03, TC-06-03 | `0.03s` | **Pass** |
+| **FT-07** | `Feature\OrderServiceTest` | `loi giua chung thi rollback toan bo` | TM-06, TM-NFR1 | `0.03s` | **Pass** |
+| **FT-08** | `Feature\OrderServiceTest` | `gia trong order items khong doi khi sua gia san pham` | TC-12-03 | `0.03s` | **Pass** |

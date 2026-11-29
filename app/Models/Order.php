@@ -37,6 +37,21 @@ class Order extends Model
         'return_requested_at' => 'datetime',
     ];
 
+    protected $appends = [
+        'order_code',
+    ];
+
+    public function getOrderCodeAttribute($value): string
+    {
+        if (!empty($value)) {
+            $normalized = preg_replace('/^#?DH/i', 'MS', trim((string) $value));
+            return str_starts_with($normalized, '#') ? $normalized : '#' . $normalized;
+        }
+
+        $id = (int) ($this->attributes['id'] ?? 0);
+        return '#MS' . str_pad((string) $id, 4, '0', STR_PAD_LEFT);
+    }
+
     public function items()
     {
         return $this->hasMany(OrderItem::class);

@@ -10,6 +10,18 @@ import {
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 
+function formatOrderCode(raw) {
+  if (!raw) return "";
+  if (typeof raw === "object" && raw.order_code) {
+    const normalized = String(raw.order_code)
+      .trim()
+      .replace(/^#?DH/i, "MS");
+    return normalized.startsWith("#") ? normalized : `#${normalized}`;
+  }
+  const id = typeof raw === "object" ? raw.id : raw;
+  return `#MS${String(id || 0).padStart(4, "0")}`;
+}
+
 function resolveAssetUrl(path) {
   if (!path) return null;
   const raw = String(path).trim();
@@ -136,7 +148,7 @@ function normalizeOrder(raw) {
 
   return {
     id: raw.id,
-    code: raw.order_code || `#MS${raw.id}`,
+    code: formatOrderCode(raw),
     rawStatus,
     statusKey,
     statusLabel: uiMeta.label,
@@ -960,9 +972,7 @@ export default function Account() {
         message="Bạn có chắc chắn muốn hủy đơn hàng này không? Thao tác này không thể hoàn tác."
         detailText={
           cancelConfirmOrder
-            ? `Đơn hàng ${
-                cancelConfirmOrder.order_code || `#MS${cancelConfirmOrder.id}`
-              }`
+            ? `Đơn hàng ${formatOrderCode(cancelConfirmOrder)}`
             : ""
         }
         confirmText="Xác nhận hủy đơn"
