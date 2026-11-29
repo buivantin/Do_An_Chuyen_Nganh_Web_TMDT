@@ -801,7 +801,7 @@ export default function ProductManagement() {
             className="px-3.5 py-2 text-sm bg-white border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#9A5B13]"
           >
             <option value="">Tất cả tồn kho</option>
-            <option value="alert">Cần nhập thêm (≤ 5 cuốn)</option>
+            <option value="alert">Cần nhập thêm (&lt; 5 cuốn)</option>
             <option value="out_of_stock">Đã hết hàng (0 cuốn)</option>
             <option value="low_stock">Sắp hết hàng (1 - 5 cuốn)</option>
           </select>
@@ -828,12 +828,12 @@ export default function ProductManagement() {
               <tr className="bg-stone-50 border-b border-stone-200 text-[11px] font-bold uppercase tracking-wider text-stone-500">
                 <th className="py-3.5 px-4 whitespace-nowrap">ID</th>
                 <th className="py-3.5 px-4 whitespace-nowrap">
-                  Ấn phẩm & Tác giả
+                  Ấn phẩm &amp; Tác giả
                 </th>
                 <th className="py-3.5 px-4 whitespace-nowrap">NXB / Năm XB</th>
                 <th className="py-3.5 px-4 whitespace-nowrap">Danh mục</th>
                 <th className="py-3.5 px-4 text-right whitespace-nowrap">
-                  Giá bán & Giảm giá
+                  Giá bán &amp; Giảm giá
                 </th>
                 <th className="py-3.5 px-4 text-center whitespace-nowrap">
                   Kho
@@ -841,7 +841,7 @@ export default function ProductManagement() {
                 <th className="py-3.5 px-4 text-center whitespace-nowrap">
                   Trạng thái
                 </th>
-                <th className="py-3.5 px-4 text-center whitespace-nowrap">
+                <th className="py-3.5 px-4 text-center whitespace-nowrap w-44">
                   Thao tác
                 </th>
               </tr>
@@ -884,7 +884,7 @@ export default function ProductManagement() {
                       className={`transition ${
                         stockNum === 0
                           ? "bg-red-50/30 hover:bg-red-50/60"
-                          : stockNum <= 5
+                          : stockNum <=5
                           ? "bg-amber-50/25 hover:bg-amber-50/50"
                           : "hover:bg-stone-50/70"
                       }`}
@@ -951,7 +951,7 @@ export default function ProductManagement() {
                             <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
                             Hết (0)
                           </span>
-                        ) : stockNum <= 5 ? (
+                        ) : stockNum <=5 ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-[#9A5B13] border border-amber-200/80">
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                             Còn {stockNum}
@@ -973,26 +973,26 @@ export default function ProductManagement() {
                           {p.status === "active" ? "Hiển thị" : "Đang ẩn"}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-center whitespace-nowrap w-44">
                         <div className="inline-flex items-center justify-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleEdit(p)}
-                            className="px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] hover:bg-[#F5EDE2] border border-[#E5D5BE] text-[#9A5B13] text-xs font-semibold transition cursor-pointer"
+                            className="px-2.5 py-1 rounded-md bg-white hover:bg-stone-50 border border-stone-200 text-stone-700 text-xs font-medium transition cursor-pointer"
                           >
-                            {stockNum <= 5 ? "Nhập / Sửa" : "Sửa"}
+                            {stockNum <=5 ? "Nhập / Sửa" : "Sửa"}
                           </button>
                           <button
                             type="button"
                             onClick={() => requestToggleStatus(p)}
-                            className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 border border-stone-200/80 text-stone-700 text-xs font-semibold transition cursor-pointer"
+                            className="px-2.5 py-1 rounded-md bg-white hover:bg-stone-50 border border-stone-200 text-[#9A5B13] text-xs font-medium transition cursor-pointer"
                           >
                             {p.status === "active" ? "Ẩn" : "Hiện"}
                           </button>
                           <button
                             type="button"
                             onClick={() => requestDeleteProduct(p)}
-                            className="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-semibold transition cursor-pointer"
+                            className="px-2.5 py-1 rounded-md bg-white hover:bg-red-50/70 border border-red-200/80 text-red-600 text-xs font-medium transition cursor-pointer"
                           >
                             Xóa
                           </button>
