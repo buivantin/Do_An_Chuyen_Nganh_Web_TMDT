@@ -1,5 +1,22 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
+import { subscribeAppEvent } from "../utils/realtimeChannel";
+
+const compareCategories = (a, b) => {
+  const orderA = Number(a?.display_order ?? 0);
+  const orderB = Number(b?.display_order ?? 0);
+  if (orderA !== orderB) {
+    return orderA - orderB;
+  }
+  const nameDiff = String(a?.name || "").localeCompare(
+    String(b?.name || ""),
+    "vi"
+  );
+  if (nameDiff !== 0) {
+    return nameDiff;
+  }
+  return Number(a?.id || 0) - Number(b?.id || 0);
+};
 
 /**
  * DUMB COMPONENT: Thanh điều hướng cố định (fixed) responsive riêng Mobile & PC
@@ -114,7 +131,7 @@ export function NavbarView({
                 {dropdownOpen && (
                   <div className="absolute right-0 sm:left-0 mt-2.5 w-56 rounded-2xl bg-white border border-stone-200/90 shadow-xl py-2 z-50">
                     <div className="px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-stone-400 border-b border-stone-100">
-                      Danh mục khác (A - Z)
+                      Danh mục khác
                     </div>
                     <div className="max-h-72 overflow-y-auto py-1">
                       {overflowCategories.map((cat) => {
@@ -151,7 +168,7 @@ export function NavbarView({
 }
 
 /**
- * SMART COMPONENT: Tải danh mục A-Z, tự đo vị trí Header & thông báo layout cập nhật
+ * SMART COMPONENT: Tải danh mục theo display_order -> A-Z & đồng bộ real-time
  */
 export default function Navbar() {
   const [categories, setCategories] = useState([]);
@@ -245,7 +262,7 @@ export default function Navbar() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  useEffect(() => {
+  const fetchCategories = useCallback(() => {
     axios
       .get("/api/categories")
       .then((res) => {
@@ -260,11 +277,28 @@ export default function Navbar() {
       });
   }, []);
 
+  useEffect(() => {
+    fetchCategories();
+
+    const unsubscribe = subscribeAppEvent("categories-updated", fetchCategories);
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        fetchCategories();
+      }
+    };
+
+    window.addEventListener("categories-updated", fetchCategories);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener("categories-updated", fetchCategories);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [fetchCategories]);
+
   const sortedCategories = useMemo(
-    () =>
-      [...categories].sort((a, b) =>
-        String(a.name || "").localeCompare(String(b.name || ""), "vi")
-      ),
+    () => [...categories].sort(compareCategories),
     [categories]
   );
 

@@ -429,7 +429,9 @@ export default function UserManagement() {
                 <th className="py-3.5 px-4">Cấp bậc &amp; Tích lũy</th>
                 <th className="py-3.5 px-4 text-center">Vai trò</th>
                 <th className="py-3.5 px-4 text-center">Trạng thái</th>
-                <th className="py-3.5 px-4 text-right">Thao tác</th>
+                <th className="py-3.5 px-4 text-center whitespace-nowrap">
+                  Thao tác
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 text-sm">
@@ -521,8 +523,8 @@ export default function UserManagement() {
                           {user.status === "active" ? "Hoạt động" : "Đã khóa"}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1.5">
+                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                        <div className="inline-flex items-center justify-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleEdit(user)}
@@ -535,7 +537,7 @@ export default function UserManagement() {
                               <button
                                 type="button"
                                 onClick={() => requestToggleStatus(user)}
-                                className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold transition cursor-pointer"
+                                className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 border border-stone-200/80 text-stone-700 text-xs font-semibold transition cursor-pointer"
                               >
                                 {user.status === "active" ? "Khóa" : "Mở"}
                               </button>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import AdminModal from "../../components/admin/AdminModal";
 import AdminConfirmModal from "../../components/admin/AdminConfirmModal";
+import { broadcastAppEvent } from "../../utils/realtimeChannel";
 
 const EMPTY_FORM = {
   name: "",
@@ -10,9 +11,26 @@ const EMPTY_FORM = {
   status: "active",
 };
 
+const compareCategories = (a, b) => {
+  const orderA = Number(a?.display_order ?? 0);
+  const orderB = Number(b?.display_order ?? 0);
+  if (orderA !== orderB) {
+    return orderA - orderB;
+  }
+  const nameDiff = String(a?.name || "").localeCompare(
+    String(b?.name || ""),
+    "vi"
+  );
+  if (nameDiff !== 0) {
+    return nameDiff;
+  }
+  return Number(a?.id || 0) - Number(b?.id || 0);
+};
+
 export default function CategoryManagement() {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [reordering, setReordering] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
@@ -45,6 +63,11 @@ export default function CategoryManagement() {
     };
   };
 
+  const notifyCategoriesChanged = () => {
+    broadcastAppEvent("categories-updated", {});
+    window.dispatchEvent(new CustomEvent("categories-updated"));
+  };
+
   const fetchCategories = async () => {
     try {
       setLoading(true);
@@ -63,6 +86,52 @@ export default function CategoryManagement() {
   useEffect(() => {
     fetchCategories();
   }, []);
+
+  const sortedAllCategories = useMemo(
+    () => [...categories].sort(compareCategories),
+    [categories]
+  );
+
+  // Phát hiện nếu có danh mục đang bị trùng display_order hoặc nhảy cóc số thứ tự
+  const hasOrderMismatch = useMemo(() => {
+    const seen = new Set();
+    for (let i = 0; i < sortedAllCategories.length; i += 1) {
+      const order = Number(sortedAllCategories[i].display_order ?? 0);
+      if (seen.has(order) || order !== i) {
+        return true;
+      }
+      seen.add(order);
+    }
+    return false;
+  }, [sortedAllCategories]);
+
+  const persistOrderedCategories = async (orderedList, skipCategoryId = null) => {
+    const config = getAuthConfig();
+    const updates = orderedList
+      .map((cat, index) => ({ cat, nextOrder: index }))
+      .filter(
+        ({ cat, nextOrder }) =>
+          cat.id !== skipCategoryId &&
+          Number(cat.display_order ?? 0) !== nextOrder
+      );
+
+    if (updates.length === 0) return;
+
+    await Promise.all(
+      updates.map(({ cat, nextOrder }) =>
+        axios.put(
+          `/api/admin/categories/${cat.id}`,
+          {
+            name: cat.name,
+            description: cat.description || "",
+            display_order: nextOrder,
+            status: cat.status || "active",
+          },
+          config
+        )
+      )
+    );
+  };
 
   const resetAndCloseModal = () => {
     setIsModalOpen(false);
@@ -89,8 +158,13 @@ export default function CategoryManagement() {
   };
 
   const handleOpenCreate = () => {
+    const nextOrder = sortedAllCategories.length;
+
     setEditingId(null);
-    setFormData(EMPTY_FORM);
+    setFormData({
+      ...EMPTY_FORM,
+      display_order: String(nextOrder),
+    });
     setServerErrors({});
     setAlertMessage({ type: "", text: "" });
     setIsModalOpen(true);
@@ -114,13 +188,24 @@ export default function CategoryManagement() {
     setAlertMessage({ type: "", text: "" });
     setActionLoading(true);
 
+    const others = sortedAllCategories.filter((cat) => cat.id !== editingId);
+    const desiredRaw = Math.max(0, Number(formData.display_order || 0));
+    const targetIndex = Math.min(desiredRaw, others.length);
+
+    const payload = {
+      ...formData,
+      display_order: targetIndex,
+    };
+
     try {
+      let savedCategory = null;
       if (editingId) {
         const res = await axios.put(
           `/api/admin/categories/${editingId}`,
-          formData,
+          payload,
           getAuthConfig()
         );
+        savedCategory = res.data?.data || { id: editingId, ...payload };
         setAlertMessage({
           type: "success",
           text: res.data?.message || "Cập nhật danh mục thành công!",
@@ -128,15 +213,23 @@ export default function CategoryManagement() {
       } else {
         const res = await axios.post(
           "/api/admin/categories",
-          formData,
+          payload,
           getAuthConfig()
         );
+        savedCategory = res.data?.data || { id: "__new__", ...payload };
         setAlertMessage({
           type: "success",
           text: res.data?.message || "Thêm danh mục mới thành công!",
         });
       }
+
+      // Chèn danh mục vừa lưu vào đúng vị trí và tự động đánh lại thứ tự liền mạch 0..N
+      const nextOrderedList = [...others];
+      nextOrderedList.splice(targetIndex, 0, savedCategory);
+      await persistOrderedCategories(nextOrderedList, savedCategory.id);
+
       resetAndCloseModal();
+      notifyCategoriesChanged();
       fetchCategories();
     } catch (error) {
       if (error.response?.status === 422 && error.response?.data?.errors) {
@@ -165,11 +258,75 @@ export default function CategoryManagement() {
       message: editingId
         ? "Bạn có chắc chắn muốn lưu thay đổi cho danh mục này?"
         : "Bạn có chắc chắn muốn thêm danh mục mới này?",
-      detailText: `Danh mục: ${formData.name}`,
+      detailText: `Danh mục: ${formData.name} (Vị trí thứ tự: ${Math.max(
+        0,
+        Number(formData.display_order || 0)
+      )})`,
       confirmText: editingId ? "Lưu thay đổi" : "Thêm danh mục",
       cancelText: "Quay lại",
       action: executeSaveCategory,
     });
+  };
+
+  const handleMoveCategory = async (categoryId, direction) => {
+    if (reordering) return;
+    const currentIndex = sortedAllCategories.findIndex(
+      (cat) => cat.id === categoryId
+    );
+    const targetIndex = currentIndex + direction;
+    if (
+      currentIndex < 0 ||
+      targetIndex < 0 ||
+      targetIndex >= sortedAllCategories.length
+    ) {
+      return;
+    }
+
+    const nextOrderedList = [...sortedAllCategories];
+    const [movedItem] = nextOrderedList.splice(currentIndex, 1);
+    nextOrderedList.splice(targetIndex, 0, movedItem);
+
+    setReordering(true);
+    setAlertMessage({ type: "", text: "" });
+    try {
+      await persistOrderedCategories(nextOrderedList);
+      setCategories(
+        nextOrderedList.map((cat, idx) => ({ ...cat, display_order: idx }))
+      );
+      notifyCategoriesChanged();
+    } catch {
+      setAlertMessage({
+        type: "error",
+        text: "Không thể cập nhật thứ tự danh mục.",
+      });
+      fetchCategories();
+    } finally {
+      setReordering(false);
+    }
+  };
+
+  const handleNormalizeAllOrders = async () => {
+    if (reordering) return;
+    setReordering(true);
+    setAlertMessage({ type: "", text: "" });
+    try {
+      await persistOrderedCategories(sortedAllCategories);
+      setCategories(
+        sortedAllCategories.map((cat, idx) => ({ ...cat, display_order: idx }))
+      );
+      notifyCategoriesChanged();
+      setAlertMessage({
+        type: "success",
+        text: "Đã đồng bộ lại số thứ tự liền mạch (0, 1, 2...) cho toàn bộ danh mục!",
+      });
+    } catch {
+      setAlertMessage({
+        type: "error",
+        text: "Không thể đồng bộ thứ tự danh mục.",
+      });
+    } finally {
+      setReordering(false);
+    }
   };
 
   const requestToggleStatus = (category) => {
@@ -191,7 +348,7 @@ export default function CategoryManagement() {
             {
               name: category.name,
               description: category.description || "",
-              display_order: category.display_order ?? 0,
+              display_order: Number(category.display_order ?? 0),
               status: nextStatus,
             },
             getAuthConfig()
@@ -200,6 +357,7 @@ export default function CategoryManagement() {
             type: "success",
             text: `Đã cập nhật trạng thái danh mục "${category.name}".`,
           });
+          notifyCategoriesChanged();
           fetchCategories();
         } catch (error) {
           setAlertMessage({
@@ -232,11 +390,17 @@ export default function CategoryManagement() {
             `/api/admin/categories/${category.id}`,
             getAuthConfig()
           );
+          const remaining = sortedAllCategories.filter(
+            (cat) => cat.id !== category.id
+          );
+          await persistOrderedCategories(remaining);
+
           setAlertMessage({
             type: "success",
             text: res.data?.message || "Đã xóa danh mục.",
           });
           if (editingId === category.id) resetAndCloseModal();
+          notifyCategoriesChanged();
           fetchCategories();
         } catch (error) {
           setAlertMessage({
@@ -252,8 +416,10 @@ export default function CategoryManagement() {
     });
   };
 
+  const isFiltering = Boolean(keyword.trim()) || statusFilter !== "all";
+
   const filteredCategories = useMemo(() => {
-    return categories.filter((cat) => {
+    return sortedAllCategories.filter((cat) => {
       const matchKeyword =
         !keyword.trim() ||
         cat.name?.toLowerCase().includes(keyword.toLowerCase()) ||
@@ -262,7 +428,7 @@ export default function CategoryManagement() {
         statusFilter === "all" || cat.status === statusFilter;
       return matchKeyword && matchStatus;
     });
-  }, [categories, keyword, statusFilter]);
+  }, [sortedAllCategories, keyword, statusFilter]);
 
   const inputClass =
     "w-full px-3.5 py-2 text-sm bg-[#FAF8F5] border border-stone-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#9A5B13]";
@@ -290,18 +456,32 @@ export default function CategoryManagement() {
               Danh Sách Danh Mục Sách
             </h2>
             <p className="text-xs text-stone-500 mt-0.5">
-              Phân loại thể loại sách hiển thị trên thanh điều hướng và bộ lọc
+              Thứ tự hiển thị đồng bộ trực tiếp với thanh điều hướng khách hàng (0 → N)
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleOpenCreate}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#141414] hover:bg-stone-800 text-white text-xs font-bold uppercase tracking-wider transition cursor-pointer shadow-xs shrink-0"
-          >
-            <span className="text-base leading-none">+</span>
-            <span>Thêm danh mục</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {hasOrderMismatch && !loading && (
+              <button
+                type="button"
+                disabled={reordering}
+                onClick={handleNormalizeAllOrders}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#9A5B13] text-xs font-bold transition cursor-pointer disabled:opacity-50"
+              >
+                <span>↻</span>
+                <span>Chuẩn hóa thứ tự</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleOpenCreate}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#141414] hover:bg-stone-800 text-white text-xs font-bold uppercase tracking-wider transition cursor-pointer shadow-xs"
+            >
+              <span className="text-base leading-none">+</span>
+              <span>Thêm danh mục</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 p-4 bg-[#FAF8F5]/70 border-b border-stone-200">
@@ -339,7 +519,7 @@ export default function CategoryManagement() {
                 <th className="py-3.5 px-4 text-center whitespace-nowrap">
                   Trạng thái
                 </th>
-                <th className="py-3.5 px-4 text-center whitespace-nowrap w-44">
+                <th className="py-3.5 px-4 text-center whitespace-nowrap">
                   Thao tác
                 </th>
               </tr>
@@ -358,7 +538,7 @@ export default function CategoryManagement() {
                   </td>
                 </tr>
               ) : (
-                filteredCategories.map((cat) => (
+                filteredCategories.map((cat, idx) => (
                   <tr key={cat.id} className="hover:bg-stone-50/70 transition">
                     <td className="py-3.5 px-4 font-semibold text-stone-600 whitespace-nowrap">
                       #{cat.id}
@@ -369,8 +549,37 @@ export default function CategoryManagement() {
                     <td className="py-3.5 px-4 text-stone-500 max-w-sm lg:max-w-md truncate">
                       {cat.description || "—"}
                     </td>
-                    <td className="py-3.5 px-4 text-center text-xs font-semibold text-stone-600 whitespace-nowrap">
-                      {cat.display_order ?? 0}
+                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className="min-w-[24px] text-xs font-bold text-stone-700">
+                          {cat.display_order ?? 0}
+                        </span>
+                        {!isFiltering && (
+                          <div className="inline-flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              title="Đưa lên trên"
+                              disabled={reordering || idx === 0}
+                              onClick={() => handleMoveCategory(cat.id, -1)}
+                              className="w-6 h-6 rounded-md border border-stone-200 bg-white hover:bg-stone-100 text-stone-600 text-xs font-bold disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              title="Đưa xuống dưới"
+                              disabled={
+                                reordering ||
+                                idx === filteredCategories.length - 1
+                              }
+                              onClick={() => handleMoveCategory(cat.id, 1)}
+                              className="w-6 h-6 rounded-md border border-stone-200 bg-white hover:bg-stone-100 text-stone-600 text-xs font-bold disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              ↓
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3.5 px-4 text-center whitespace-nowrap">
                       <span className="inline-block bg-amber-50 text-[#9A5B13] font-semibold px-2.5 py-0.5 rounded-full text-xs">
@@ -388,26 +597,26 @@ export default function CategoryManagement() {
                         {cat.status === "active" ? "Hiển thị" : "Đang ẩn"}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-center whitespace-nowrap w-44">
+                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
                       <div className="inline-flex items-center justify-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => handleEdit(cat)}
-                          className="px-2.5 py-1 rounded-md bg-white hover:bg-stone-50 border border-stone-200 text-stone-700 text-xs font-medium transition cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] hover:bg-[#F5EDE2] border border-[#E5D5BE] text-[#9A5B13] text-xs font-semibold transition cursor-pointer"
                         >
                           Sửa
                         </button>
                         <button
                           type="button"
                           onClick={() => requestToggleStatus(cat)}
-                          className="px-2.5 py-1 rounded-md bg-white hover:bg-stone-50 border border-stone-200 text-[#9A5B13] text-xs font-medium transition cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 border border-stone-200/80 text-stone-700 text-xs font-semibold transition cursor-pointer"
                         >
                           {cat.status === "active" ? "Ẩn" : "Hiện"}
                         </button>
                         <button
                           type="button"
                           onClick={() => requestDeleteCategory(cat)}
-                          className="px-2.5 py-1 rounded-md bg-white hover:bg-red-50/70 border border-red-200/80 text-red-600 text-xs font-medium transition cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-semibold transition cursor-pointer"
                         >
                           Xóa
                         </button>
@@ -505,6 +714,11 @@ export default function CategoryManagement() {
               </select>
             </div>
           </div>
+
+          <p className="text-[11px] text-stone-500 -mt-2 leading-relaxed">
+            Nhập vị trí mong muốn (0 là đầu tiên); các danh mục từ vị trí này trở
+            đi sẽ tự động tịnh tiến để không trùng số thứ tự.
+          </p>
 
           <div>
             <label className={labelClass}>Mô tả</label>
