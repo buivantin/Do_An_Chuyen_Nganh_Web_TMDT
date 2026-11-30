@@ -18,15 +18,15 @@ Sơ đồ mô tả quá trình Khách hàng thực hiện đặt hàng trên h�
 2. Giao diện hiển thị **Modal (Popup) xác nhận** để tránh khách bấm nhầm. Khách hàng phải nhấn "Xác nhận" lần 2 thì mới thực sự gửi đi.
 3. Giao diện gửi request `POST /api/orders` (kèm thông tin giao hàng, voucher_id, payment_method) đến Controller.
 4. Controller kiểm tra dữ liệu hợp lệ (Tên, SĐT, Địa chỉ).
-5. Controller truy vấn CSDL để lấy danh sách `cart_items` và kiểm tra tồn kho (`products`).
+5. Model truy vấn CSDL để lấy danh sách `cart_items` và kiểm tra tồn kho (`products`).
 6. **Nếu giỏ hàng trống hoặc có sản phẩm hết hàng:** Controller trả về HTTP 422 (Báo lỗi) và giao diện hiển thị thông báo cho khách (Luồng dừng lại).
 7. **Nếu hợp lệ:** Controller bắt đầu **Transaction (BEGIN TRANSACTION)**.
 8. **(Tùy chọn) Nếu có sử dụng Voucher:** 
-   - Controller tìm Voucher trong CSDL và dùng lệnh `lockForUpdate()` (khóa dòng dữ liệu để tránh 2 người dùng cùng lúc làm vượt quá số lượng Voucher).
+   - Model tìm Voucher trong CSDL và dùng lệnh `lockForUpdate()` (khóa dòng dữ liệu để tránh 2 người dùng cùng lúc làm vượt quá số lượng Voucher).
    - Kiểm tra điều kiện Voucher (Hạn dùng, Đơn tối thiểu, Hạng thành viên).
    - Tính toán số tiền được giảm giá (`discount`).
-9. Controller tính `total_amount` = (Tổng tiền sách - Tiền giảm giá) + Phí vận chuyển.
-10. Controller thực hiện chuỗi lệnh ghi dữ liệu:
+9. Model tính `total_amount` = (Tổng tiền sách - Tiền giảm giá) + Phí vận chuyển.
+10. Model thực hiện chuỗi lệnh ghi dữ liệu:
     - `INSERT` vào bảng `orders` (tạo đơn hàng mới với trạng thái `pending`).
     - `UPDATE` bảng `vouchers` (tăng số lượt đã sử dụng) và cập nhật bảng `user_vouchers`.
     - `INSERT` vào bảng `order_items` (lưu lại giá tại thời điểm mua).
