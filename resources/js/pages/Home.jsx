@@ -50,6 +50,34 @@ const HOME_MESSAGES = {
 };
 // ============================================================================
 
+function normalizeHomeBook(book) {
+  if (!book || typeof book !== "object") return book;
+
+  const currentPrice = Number(book.price || 0);
+  const discount = Math.min(Math.max(Number(book.discount || 0), 0), 100);
+  const existingOriginal = Number(
+    book.original_price ?? book.old_price ?? book.list_price ?? 0
+  );
+
+  if (existingOriginal > currentPrice) {
+    return {
+      ...book,
+      original_price: existingOriginal,
+      price: currentPrice,
+    };
+  }
+
+  if (discount > 0 && discount < 100 && currentPrice > 0) {
+    return {
+      ...book,
+      original_price: Math.round(currentPrice / (1 - discount / 100)),
+      price: currentPrice,
+    };
+  }
+
+  return book;
+}
+
 export default function Home() {
   const [latestBooks, setLatestBooks] = useState([]);
   const [bestsellerBooks, setBestsellerBooks] = useState([]);
@@ -66,11 +94,16 @@ export default function Home() {
       .then((res) => {
         const data = res.data?.data || {};
         const rawLatest = Array.isArray(data.latest_books)
-          ? data.latest_books
+          ? data.latest_books.map(normalizeHomeBook)
           : [];
 
         const rawCategories = Array.isArray(data.categories_with_books)
-          ? data.categories_with_books
+          ? data.categories_with_books.map((cat) => ({
+              ...cat,
+              books: Array.isArray(cat.books)
+                ? cat.books.map(normalizeHomeBook)
+                : [],
+            }))
           : [];
 
         const allPool =
@@ -80,14 +113,14 @@ export default function Home() {
 
         const bestsellers =
           Array.isArray(data.bestseller_books) && data.bestseller_books.length > 0
-            ? data.bestseller_books
+            ? data.bestseller_books.map(normalizeHomeBook)
             : [...allPool].sort(
                 (a, b) => Number(b.sold_count || 0) - Number(a.sold_count || 0)
               );
 
         const topRated =
           Array.isArray(data.top_rated_books) && data.top_rated_books.length > 0
-            ? data.top_rated_books
+            ? data.top_rated_books.map(normalizeHomeBook)
             : [...allPool].sort(
                 (a, b) => Number(b.rating || 0) - Number(a.rating || 0)
               );
