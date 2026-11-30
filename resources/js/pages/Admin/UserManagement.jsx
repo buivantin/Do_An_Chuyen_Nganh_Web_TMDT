@@ -704,27 +704,6 @@ export default function UserManagement() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className={labelClass}>Cấp bậc thành viên</label>
-              <select
-                disabled={formData.role === "admin"}
-                value={formData.membership_tier}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    membership_tier: Number(e.target.value),
-                  })
-                }
-                className={`${inputClass} disabled:bg-stone-100 disabled:text-stone-400`}
-              >
-                <option value={1}>🌱 01. Mầm Sách</option>
-                <option value={2}>📖 02. Người Đọc</option>
-                <option value={3}>📚 03. Tri Thức</option>
-                <option value={4}>🎓 04. Học Giả</option>
-                <option value={5}>🏛️ 05. Đại Sứ Tri Thức</option>
-              </select>
-            </div>
-
-            <div>
               <label className={labelClass}>Vai trò</label>
               <select
                 value={formData.role}
